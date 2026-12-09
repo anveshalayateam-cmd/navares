@@ -91,6 +91,7 @@ export interface CesiumViewer {
     primitives: {
       add: (primitive: unknown) => unknown;
       remove: (primitive: unknown) => boolean;
+      lowerToBottom?: (primitive: unknown) => void;
     };
     skyAtmosphere: {
       show?: boolean;

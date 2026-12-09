@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { CameraTelemetry, CursorTelemetry, CursorTelemetryPill } from './components/CursorTelemetryPill';
 import { DropPinOverlay, DroppedPinCandidate } from './components/DropPinOverlay';
 import { InfoMenu } from './components/InfoMenu';
+import { LandingPortal } from './components/LandingPortal';
 import { LeftMarginControls } from './components/LeftMarginControls';
 import { MapStyleBar, MapStyleMode } from './components/MapStyleBar';
 import {
@@ -15,6 +16,7 @@ import {
   MeasureToolOverlay,
 } from './components/MeasureToolOverlay';
 import { NavControls } from './components/NavControls';
+import { OfflineIndicator } from './components/OfflineIndicator';
 import { SearchBar } from './components/SearchBar';
 import { LiveSiteDrawPreview, SiteAnalysisOverlay } from './components/SiteAnalysisOverlay';
 import { SurvivalRouteOverlay } from './components/SurvivalRouteOverlay';
@@ -48,7 +50,30 @@ import {
 } from './services/marsWeather';
 import { RouteEndpoint, SurvivalRouteResult } from './utils/marsPathfinder';
 
+declare global {
+  interface Window {
+    __ARES_MAIN_ONLY__?: boolean;
+  }
+}
+
+function shouldBootDirectlyToMainSite(): boolean {
+  if (typeof window === 'undefined') return false;
+  if (window.__ARES_MAIN_ONLY__ === true) return true;
+  if (
+    window.matchMedia('(display-mode: standalone)').matches ||
+    (window.navigator as unknown as { standalone?: boolean }).standalone === true
+  ) {
+    return true;
+  }
+  try {
+    return new URLSearchParams(window.location.search).get('main') === '1';
+  } catch {
+    return false;
+  }
+}
+
 export default function App() {
+  const [hasLaunched, setHasLaunched] = useState<boolean>(shouldBootDirectlyToMainSite);
   const globeRef = useRef<MarsGlobeHandle | null>(null);
   const [globeReady, setGlobeReady] = useState(false);
 
@@ -340,6 +365,7 @@ export default function App() {
 
   // Keyboard shortcuts: Escape exits active tools or closes Knowledge Card, R resets globe
   useEffect(() => {
+    if (!hasLaunched) return;
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.target instanceof HTMLInputElement || e.target instanceof HTMLTextAreaElement) {
         return;
@@ -371,7 +397,11 @@ export default function App() {
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [measureMode, routeMode, routeResult, dropPinMode, pendingDropPoint, siteAnalysisMode, sitePolygon]);
+  }, [hasLaunched, measureMode, routeMode, routeResult, dropPinMode, pendingDropPoint, siteAnalysisMode, sitePolygon]);
+
+  if (!hasLaunched) {
+    return <LandingPortal onLaunch={() => setHasLaunched(true)} />;
+  }
 
   return (
     <main className="relative h-screen w-screen overflow-hidden bg-black text-slate-100">
@@ -550,6 +580,9 @@ export default function App() {
 
       {/* Top-Right 3-Dot Menu */}
       <InfoMenu hasTargetCardOpen={Boolean(selectedTarget)} />
+
+      {/* Non-intrusive offline status badge */}
+      <OfflineIndicator />
         </>
       )}
     </main>

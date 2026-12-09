@@ -97,8 +97,13 @@ export function SearchBar({ onSelectAndFly, liveRovers, customPins = [] }: Searc
       }`}
     >
       {/* Floating Search Pill */}
-      <div className="flex items-center gap-1.5 sm:gap-2 rounded-full border border-white/15 bg-[#0B0F17]/80 px-3 py-2 sm:px-4 sm:py-2.5 backdrop-blur-md shadow-2xl transition-colors focus-within:border-orange-400/50">
-        <Search className="h-4 w-4 shrink-0 text-slate-400" aria-hidden="true" />
+      <div className="flex items-center gap-1.5 sm:gap-2 rounded-full border border-white/20 bg-[#0B0F17]/50 px-3 py-2 sm:px-3.5 sm:py-2.5 backdrop-blur-xl shadow-2xl transition-colors focus-within:border-orange-400/50">
+        <img
+          src="/assets/aistudio/1123-Photoroom_ef752b24.png"
+          alt="ILoveMars"
+          className="h-5 w-5 shrink-0 rounded-full object-contain"
+        />
+        <Search className="h-3.5 w-3.5 shrink-0 text-slate-400" aria-hidden="true" />
         <input
           id="searchInput"
           ref={inputRef}
@@ -144,7 +149,7 @@ export function SearchBar({ onSelectAndFly, liveRovers, customPins = [] }: Searc
         <div
           role="listbox"
           aria-label="Mars quick-jump locations"
-          className="mt-2 overflow-hidden rounded-2xl border border-white/12 bg-[#0B0F17]/92 backdrop-blur-md shadow-2xl"
+          className="mt-2 overflow-hidden rounded-2xl border border-white/20 bg-[#0B0F17]/58 backdrop-blur-xl shadow-2xl"
         >
           {/* Category Filter Tabs (Rovers / Orbiters / Locations) */}
           <div

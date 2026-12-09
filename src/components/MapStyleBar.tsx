@@ -74,7 +74,7 @@ export function MapStyleBar({
   return (
     <div className="pointer-events-none fixed inset-x-0 bottom-10 md:bottom-14 z-20 flex flex-col items-center gap-1.5 sm:gap-2.5 px-2 sm:px-4">
       {mapStyle === 'temperature' && (
-        <div className="pointer-events-auto flex w-[min(22rem,calc(100vw-6.25rem))] sm:w-[22rem] max-w-[calc(100vw-1rem)] max-h-[min(12.5rem,30dvh)] flex-col rounded-2xl border border-white/15 bg-[#0B0F17]/88 px-3 py-1.5 sm:px-4 sm:py-2 backdrop-blur-md shadow-2xl overflow-hidden">
+        <div className="pointer-events-auto flex w-[min(22rem,calc(100vw-6.25rem))] sm:w-[22rem] max-w-[calc(100vw-1rem)] max-h-[min(12.5rem,30dvh)] flex-col rounded-2xl border border-white/20 bg-[#0B0F17]/48 px-3 py-1.5 sm:px-4 sm:py-2 backdrop-blur-xl shadow-[0_16px_44px_rgba(0,0,0,0.45),inset_0_1px_0_rgba(255,255,255,0.12)] overflow-hidden">
           <LegendCollapseHeader label="Temperature legend" collapsed={collapsedLegendMode === 'temperature'} onToggle={() => toggleLegend('temperature')} />
           {collapsedLegendMode !== 'temperature' && (
             <div className="hud-scroll mt-1.5 flex flex-col gap-1.5 overflow-y-auto pr-0.5">
@@ -93,7 +93,7 @@ export function MapStyleBar({
               <div className="mt-0.5 w-full border-t border-white/10 pt-1.5">
                 <div className="flex flex-wrap items-center justify-between gap-1 text-[10px] text-slate-300">
                   <label htmlFor="mars-tes-season" className="font-medium text-cyan-200">TES season · Ls {temperatureLs}°–{temperatureLs + 30}°</label>
-                  <span className="text-[9px] text-slate-500">12 archive files</span>
+                  <span className="text-[9px] text-slate-300/75">12 archive files</span>
                 </div>
                 <input
                   id="mars-tes-season"
@@ -106,7 +106,7 @@ export function MapStyleBar({
                   aria-label="Mars solar longitude season for NASA TES surface temperatures"
                   className="mt-1 w-full cursor-pointer accent-cyan-400"
                 />
-                <p className="text-[9px] leading-snug text-slate-500">NASA MGS TES daytime retrievals; cells without valid observations remain transparent.</p>
+                <p className="text-[9px] leading-snug text-slate-300/75">NASA MGS TES daytime retrievals; cells without valid observations remain transparent.</p>
               </div>
             </div>
           )}
@@ -114,12 +114,12 @@ export function MapStyleBar({
       )}
 
       {mapStyle === 'radiation' && (
-        <div className="pointer-events-auto flex w-[min(24rem,calc(100vw-6.25rem))] md:w-auto md:max-w-[min(44rem,calc(100vw-11rem))] max-h-[min(10.5rem,26dvh)] flex-col rounded-2xl border border-[#00FF41]/35 bg-[#050806]/88 px-3 py-1.5 sm:px-4 sm:py-2 backdrop-blur-md shadow-2xl overflow-hidden">
+        <div className="pointer-events-auto flex w-[min(24rem,calc(100vw-6.25rem))] md:w-auto md:max-w-[min(44rem,calc(100vw-11rem))] max-h-[min(10.5rem,26dvh)] flex-col rounded-2xl border border-[#00FF41]/35 bg-[#050C07]/48 px-3 py-1.5 sm:px-4 sm:py-2 backdrop-blur-xl shadow-[0_16px_44px_rgba(0,0,0,0.45),inset_0_1px_0_rgba(255,255,255,0.1)] overflow-hidden">
           <LegendCollapseHeader label="Radiation legend" collapsed={collapsedLegendMode === 'radiation'} onToggle={() => toggleLegend('radiation')} />
           {collapsedLegendMode !== 'radiation' && (
             <div className="hud-scroll mt-1.5 flex flex-wrap items-center justify-center gap-x-2.5 gap-y-1.5 overflow-y-auto pr-0.5">
-              <span className="text-[10px] sm:text-[11px] font-medium text-slate-200">Radiation Dose (MSL RAD):</span>
-              <span className="whitespace-nowrap font-mono-tabular text-[10px] sm:text-[11px] text-slate-300">0.2 mSv/day (Sheltered)</span>
+              <span className="text-[10px] sm:text-[11px] font-medium text-slate-100">Radiation Dose (MSL RAD):</span>
+              <span className="whitespace-nowrap font-mono-tabular text-[10px] sm:text-[11px] text-slate-200">0.2 mSv/day (Sheltered)</span>
               <div aria-label="Radiation scale from 0.2 mSv/day sheltered black to 1.2+ mSv/day high exposure bright green" className="h-2.5 w-28 sm:w-44 rounded-full border border-white/15" style={{ background: 'linear-gradient(90deg, #000000 0%, #001a05 22%, #008f11 55%, #00ff41 85%, #7dff9b 100%)' }} />
               <span className="whitespace-nowrap font-mono-tabular text-[10px] sm:text-[11px] font-semibold text-[#00FF41]">1.2+ mSv/day (High)</span>
             </div>
@@ -128,14 +128,14 @@ export function MapStyleBar({
       )}
 
       {mapStyle === 'elevation' && (
-        <div className="pointer-events-auto flex w-[min(24rem,calc(100vw-6.25rem))] md:w-auto md:max-w-[min(44rem,calc(100vw-11rem))] max-h-[min(10.5rem,26dvh)] flex-col rounded-2xl border border-white/15 bg-[#0B0F17]/88 px-3 py-1.5 sm:px-4 sm:py-2 backdrop-blur-md shadow-2xl overflow-hidden">
+        <div className="pointer-events-auto flex w-[min(24rem,calc(100vw-6.25rem))] md:w-auto md:max-w-[min(44rem,calc(100vw-11rem))] max-h-[min(10.5rem,26dvh)] flex-col rounded-2xl border border-white/20 bg-[#0B0F17]/48 px-3 py-1.5 sm:px-4 sm:py-2 backdrop-blur-xl shadow-[0_16px_44px_rgba(0,0,0,0.45),inset_0_1px_0_rgba(255,255,255,0.12)] overflow-hidden">
           <LegendCollapseHeader label="Elevation legend" collapsed={collapsedLegendMode === 'elevation'} onToggle={() => toggleLegend('elevation')} />
           {collapsedLegendMode !== 'elevation' && (
             <div className="hud-scroll mt-1.5 flex flex-wrap items-center justify-center gap-x-2.5 gap-y-1.5 overflow-y-auto pr-0.5">
-              <span className="whitespace-nowrap font-mono-tabular text-[10px] sm:text-[11px] text-slate-300">-8 km (Lowest)</span>
+              <span className="whitespace-nowrap font-mono-tabular text-[10px] sm:text-[11px] text-slate-200">-8 km (Lowest)</span>
               <div aria-label="Grayscale elevation scale from -8 km black to +21 km white" className="h-2.5 w-28 sm:w-44 rounded-full border border-white/20" style={{ background: 'linear-gradient(90deg, #000000 0%, #808080 50%, #ffffff 100%)' }} />
-              <span className="whitespace-nowrap font-mono-tabular text-[10px] sm:text-[11px] text-slate-300">0 km (Mid)</span>
-              <span className="text-slate-600" aria-hidden="true">·</span>
+              <span className="whitespace-nowrap font-mono-tabular text-[10px] sm:text-[11px] text-slate-200">0 km (Mid)</span>
+              <span className="text-slate-400" aria-hidden="true">·</span>
               <span className="whitespace-nowrap font-mono-tabular text-[10px] sm:text-[11px] font-semibold text-white">+21 km (Highest)</span>
             </div>
           )}
@@ -154,7 +154,7 @@ export function MapStyleBar({
             className={`group inline-flex h-10 shrink-0 cursor-pointer items-center justify-center rounded-full border px-3 text-xs font-medium whitespace-nowrap shadow-2xl backdrop-blur-md transition-all duration-200 hover:px-3.5 focus-visible:px-3.5 ${
               dropPinMode
                 ? 'border-sky-300/50 bg-sky-500/20 text-sky-100 px-3.5'
-                : 'border-white/15 bg-[#0B0F17]/82 text-slate-300 hover:bg-[#0B0F17] hover:text-white'
+                : 'border-white/15 bg-[#0B0F17]/50 text-slate-200 hover:bg-[#0B0F17]/70 hover:text-white'
             }`}
             title="Drop a temporary named pin on Mars for this session"
           >
@@ -178,7 +178,7 @@ export function MapStyleBar({
             className={`group inline-flex h-10 shrink-0 cursor-pointer items-center justify-center rounded-full border px-3 text-xs font-medium whitespace-nowrap shadow-2xl backdrop-blur-md transition-all duration-200 hover:px-3.5 focus-visible:px-3.5 ${
               gridEnabled
                 ? 'border-cyan-300/45 bg-cyan-400/15 text-cyan-100'
-                : 'border-white/15 bg-[#0B0F17]/82 text-slate-300 hover:bg-[#0B0F17] hover:text-white'
+                : 'border-white/15 bg-[#0B0F17]/50 text-slate-200 hover:bg-[#0B0F17]/70 hover:text-white'
             }`}
             title="Show or hide 15° latitude and longitude graticule lines"
           >
@@ -190,7 +190,7 @@ export function MapStyleBar({
         </div>
 
         <div className="pointer-events-auto max-w-[calc(100vw-1rem)] md:justify-self-center">
-          <div role="radiogroup" aria-label="Mars base imagery layer" className="hud-scroll flex max-w-full items-center gap-0.5 sm:gap-1 overflow-x-auto rounded-full border border-white/15 bg-[#0B0F17]/82 p-1 shadow-2xl backdrop-blur-md">
+          <div role="radiogroup" aria-label="Mars base imagery layer" className="hud-scroll flex max-w-full items-center gap-0.5 sm:gap-1 overflow-x-auto rounded-full border border-white/20 bg-[#0B0F17]/50 p-1 shadow-[0_16px_44px_rgba(0,0,0,0.45),inset_0_1px_0_rgba(255,255,255,0.1)] backdrop-blur-xl">
             {STYLE_OPTIONS.map((opt) => {
               const active = mapStyle === opt.id;
               const isRadiationActive = active && opt.id === 'radiation';
@@ -227,7 +227,7 @@ export function MapStyleBar({
             className={`group inline-flex h-10 shrink-0 cursor-pointer items-center justify-center rounded-full border px-3 text-xs font-medium whitespace-nowrap shadow-2xl backdrop-blur-md transition-all duration-200 hover:px-3.5 focus-visible:px-3.5 ${
               weatherEnabled
                 ? 'border-cyan-400/50 bg-cyan-500/20 text-cyan-200'
-                : 'border-white/15 bg-[#0B0F17]/82 text-slate-300 hover:bg-[#0B0F17] hover:text-white'
+                : 'border-white/15 bg-[#0B0F17]/50 text-slate-200 hover:bg-[#0B0F17]/70 hover:text-white'
             }`}
             title="Show or hide NASA TES daytime temperature samples on existing map labels"
           >
@@ -245,7 +245,7 @@ export function MapStyleBar({
             className={`group inline-flex h-10 shrink-0 cursor-pointer items-center justify-center rounded-full border px-3 text-xs font-medium whitespace-nowrap shadow-2xl backdrop-blur-md transition-all duration-200 hover:px-3.5 focus-visible:px-3.5 ${
               siteAnalysisMode
                 ? 'border-amber-300/50 bg-amber-500/20 text-amber-100 px-3.5'
-                : 'border-white/15 bg-[#0B0F17]/82 text-slate-300 hover:bg-[#0B0F17] hover:text-white'
+                : 'border-white/15 bg-[#0B0F17]/50 text-slate-200 hover:bg-[#0B0F17]/70 hover:text-white'
             }`}
             title="Draw any shape on Mars with Pencil to analyse Radiation, Temperature, Elevation, Water & Habitability"
           >
@@ -272,7 +272,7 @@ export function MapStyleBar({
             className={`inline-flex h-8 shrink-0 cursor-pointer items-center justify-center gap-1.5 rounded-full border px-2.5 text-[11px] font-medium whitespace-nowrap shadow-xl backdrop-blur-md transition-colors ${
               dropPinMode
                 ? 'border-sky-300/50 bg-sky-500/20 text-sky-100'
-                : 'border-white/15 bg-[#0B0F17]/82 text-slate-300 hover:bg-[#0B0F17] hover:text-white'
+                : 'border-white/15 bg-[#0B0F17]/50 text-slate-200 hover:bg-[#0B0F17]/70 hover:text-white'
             }`}
             title="Drop a temporary named pin on Mars for this session"
           >
@@ -288,7 +288,7 @@ export function MapStyleBar({
             className={`inline-flex h-8 shrink-0 cursor-pointer items-center justify-center gap-1.5 rounded-full border px-2.5 text-[11px] font-medium whitespace-nowrap shadow-xl backdrop-blur-md transition-colors ${
               gridEnabled
                 ? 'border-cyan-300/45 bg-cyan-400/15 text-cyan-100'
-                : 'border-white/15 bg-[#0B0F17]/82 text-slate-300 hover:bg-[#0B0F17] hover:text-white'
+                : 'border-white/15 bg-[#0B0F17]/50 text-slate-200 hover:bg-[#0B0F17]/70 hover:text-white'
             }`}
             title="Show or hide 15° latitude and longitude graticule lines"
           >
@@ -304,7 +304,7 @@ export function MapStyleBar({
             className={`inline-flex h-8 shrink-0 cursor-pointer items-center justify-center gap-1.5 rounded-full border px-2.5 text-[11px] font-medium whitespace-nowrap shadow-xl backdrop-blur-md transition-colors ${
               weatherEnabled
                 ? 'border-cyan-400/50 bg-cyan-500/20 text-cyan-200'
-                : 'border-white/15 bg-[#0B0F17]/82 text-slate-300 hover:bg-[#0B0F17] hover:text-white'
+                : 'border-white/15 bg-[#0B0F17]/50 text-slate-200 hover:bg-[#0B0F17]/70 hover:text-white'
             }`}
             title="Show or hide NASA TES daytime temperature samples on existing map labels"
           >
@@ -320,7 +320,7 @@ export function MapStyleBar({
             className={`inline-flex h-8 shrink-0 cursor-pointer items-center justify-center gap-1.5 rounded-full border px-2.5 text-[11px] font-medium whitespace-nowrap shadow-xl backdrop-blur-md transition-colors ${
               siteAnalysisMode
                 ? 'border-amber-300/50 bg-amber-500/20 text-amber-100'
-                : 'border-white/15 bg-[#0B0F17]/82 text-slate-300 hover:bg-[#0B0F17] hover:text-white'
+                : 'border-white/15 bg-[#0B0F17]/50 text-slate-200 hover:bg-[#0B0F17]/70 hover:text-white'
             }`}
             title="Draw any shape on Mars with Pencil to analyse Radiation, Temperature, Elevation, Water & Habitability"
           >

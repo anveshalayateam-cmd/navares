@@ -193,11 +193,12 @@ const isMobileOrTouchDevice = (): boolean => {
   return coarsePointer || touchCapable;
 };
 
-const CTX_MAX_ALPHA = 0.34;
+const CTX_BASE_MAX_ALPHA = 0.34;
+const CTX_CLOSE_MAX_ALPHA = 0.56;
 const CTX_FADE_START_METERS = 900_000;
 const CTX_FULL_ALPHA_METERS = 40_000;
 
-function getCtxFadeAlpha(cameraHeightMeters: number): number {
+function getCtxFadeAlpha(cameraHeightMeters: number, closeHiriseT = 0): number {
   const progress = Math.max(
     0,
     Math.min(
@@ -206,9 +207,10 @@ function getCtxFadeAlpha(cameraHeightMeters: number): number {
         (CTX_FADE_START_METERS - CTX_FULL_ALPHA_METERS)
     )
   );
-  // Smooth S-curve fade for zero pop-in during fast zoom
+  // Smooth S-curve fade for zero pop-in during fast zoom; ramps CTX up at close zoom to match HiRISE
   const smooth = progress * progress * (3 - 2 * progress);
-  return CTX_MAX_ALPHA * smooth;
+  const maxAlpha = CTX_BASE_MAX_ALPHA + (CTX_CLOSE_MAX_ALPHA - CTX_BASE_MAX_ALPHA) * closeHiriseT;
+  return maxAlpha * smooth;
 }
 
 // Selective close-range MRO HiRISE (~0.25 m/px) mosaics from NASA Mars Trek.
@@ -299,8 +301,7 @@ const CLOUD_SHELL_ALTITUDE_METERS = 58_000;
 const ATMOSPHERE_SHELL_ALTITUDE_METERS = 310_000;
 const ATMOSPHERE_FULL_VISIBLE_METERS = 38_000;
 const ATMOSPHERE_FADE_OUT_METERS = 160_000;
-const ORBITAL_HORIZON_RIM_START_METERS = 1_500_000;
-const ORBITAL_HORIZON_RIM_FULL_METERS = 220_000;
+const ORBITAL_HORIZON_RIM_START_METERS = 2_000_000;
 
 function getCloudFadeAlpha(cameraHeightMeters: number): number {
   if (cameraHeightMeters >= CLOUDS_FADE_START_METERS) return CLOUDS_MAX_ALPHA;
@@ -312,41 +313,59 @@ function getCloudFadeAlpha(cameraHeightMeters: number): number {
   return CLOUDS_MAX_ALPHA * smooth;
 }
 
-// Optical color: above 500 km = sandy / butterscotch orbital view;
-// descending from 500 km to surface progressively deepens reddish iron-oxide surface tint.
+// Optical color calibrated to warm dusty clay-terracotta regolith (#A17A62 / Hue ~23deg)
+// while keeping NASA Viking, CTX, and HiRISE matched across orbital, mid, and close altitudes.
 const COLOR_BLEND_FAR_METERS = 12_000_000;
 const COLOR_BLEND_NEAR_METERS = 400_000;
 const SURFACE_RED_TINT_START_METERS = 500_000;
 const SURFACE_RED_TINT_FULL_METERS = 1_500;
-const SURFACE_RED_TINT_MAX_ALPHA = 0.10;
+const SURFACE_RED_TINT_FAR_ALPHA = 0.16;
+const SURFACE_RED_TINT_MAX_ALPHA = 0.28;
+const SURFACE_RED_TINT_CLOSE_ALPHA = 0.40;
+const HIRISE_COLOR_MATCH_START_METERS = 160_000;
+const HIRISE_COLOR_MATCH_FULL_METERS = 12_000;
 
 const OPTICAL_COLOR_FAR = {
-  hue: 0.0,
-  contrast: 1.04,
-  brightness: 1.0,
-  saturation: 1.02,
-  gamma: 0.98,
+  hue: 0.12,
+  contrast: 1.08,
+  brightness: 1.12,
+  saturation: 1.06,
+  gamma: 1.02,
 };
-const OPTICAL_COLOR_NEAR = {
-  hue: -0.02,
-  contrast: 1.16,
-  brightness: 1.0,
-  saturation: 1.18,
-  gamma: 0.86,
+const OPTICAL_COLOR_MID = {
+  hue: 0.11,
+  contrast: 1.18,
+  brightness: 1.20,
+  saturation: 0.92,
+  gamma: 1.00,
+};
+const OPTICAL_COLOR_CLOSE_HIRISE = {
+  hue: 0.11,
+  contrast: 1.24,
+  brightness: 1.32,
+  saturation: 0.38,
+  gamma: 1.06,
 };
 const CTX_COLOR_FAR = {
-  hue: -0.04,
+  hue: 0.0,
   contrast: 1.2,
-  brightness: 0.96,
-  saturation: 1.35,
-  gamma: 0.85,
+  brightness: 1.02,
+  saturation: 1.0,
+  gamma: 0.92,
 };
 const CTX_COLOR_NEAR = {
-  hue: -0.04,
-  contrast: 1.28,
-  brightness: 0.98,
-  saturation: 1.2,
-  gamma: 0.92,
+  hue: 0.0,
+  contrast: 1.24,
+  brightness: 1.06,
+  saturation: 1.0,
+  gamma: 0.96,
+};
+const CTX_COLOR_CLOSE_HIRISE = {
+  hue: 0.0,
+  contrast: 1.24,
+  brightness: 1.12,
+  saturation: 1.0,
+  gamma: 0.98,
 };
 
 function getAltitudeColorBlend(cameraHeightMeters: number): number {
@@ -368,6 +387,15 @@ function getSurfaceRedTintProgress(clearanceMeters: number): number {
   return progress * progress * (3 - 2 * progress);
 }
 
+function getCloseHiriseMatchProgress(clearanceMeters: number): number {
+  if (clearanceMeters >= HIRISE_COLOR_MATCH_START_METERS) return 0;
+  if (clearanceMeters <= HIRISE_COLOR_MATCH_FULL_METERS) return 1;
+  const progress =
+    (HIRISE_COLOR_MATCH_START_METERS - clearanceMeters) /
+    (HIRISE_COLOR_MATCH_START_METERS - HIRISE_COLOR_MATCH_FULL_METERS);
+  return progress * progress * (3 - 2 * progress);
+}
+
 function lerp(a: number, b: number, t: number): number {
   return a + (b - a) * t;
 }
@@ -375,7 +403,8 @@ function lerp(a: number, b: number, t: number): number {
 function applyOpticalColorForAltitude(
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   layer: any,
-  t: number,
+  surfaceRedT: number,
+  closeHiriseT: number,
   isOpticalMode: boolean
 ): void {
   if (!layer) return;
@@ -387,26 +416,38 @@ function applyOpticalColorForAltitude(
     layer.gamma = 0.9;
     return;
   }
-  // Smoothly intensify reddish iron-oxide warmth as the camera descends below 500 km.
-  layer.hue = lerp(OPTICAL_COLOR_FAR.hue, OPTICAL_COLOR_NEAR.hue, t);
-  layer.saturation = lerp(OPTICAL_COLOR_FAR.saturation, OPTICAL_COLOR_NEAR.saturation, t);
-  layer.contrast = lerp(OPTICAL_COLOR_FAR.contrast, OPTICAL_COLOR_NEAR.contrast, t);
-  layer.brightness = 1.0;
-  layer.gamma = lerp(OPTICAL_COLOR_FAR.gamma, OPTICAL_COLOR_NEAR.gamma, t);
+  const midHue = lerp(OPTICAL_COLOR_FAR.hue, OPTICAL_COLOR_MID.hue, surfaceRedT);
+  const midSat = lerp(OPTICAL_COLOR_FAR.saturation, OPTICAL_COLOR_MID.saturation, surfaceRedT);
+  const midContrast = lerp(OPTICAL_COLOR_FAR.contrast, OPTICAL_COLOR_MID.contrast, surfaceRedT);
+  const midBrightness = lerp(OPTICAL_COLOR_FAR.brightness, OPTICAL_COLOR_MID.brightness, surfaceRedT);
+  const midGamma = lerp(OPTICAL_COLOR_FAR.gamma, OPTICAL_COLOR_MID.gamma, surfaceRedT);
+
+  layer.hue = lerp(midHue, OPTICAL_COLOR_CLOSE_HIRISE.hue, closeHiriseT);
+  layer.saturation = lerp(midSat, OPTICAL_COLOR_CLOSE_HIRISE.saturation, closeHiriseT);
+  layer.contrast = lerp(midContrast, OPTICAL_COLOR_CLOSE_HIRISE.contrast, closeHiriseT);
+  layer.brightness = lerp(midBrightness, OPTICAL_COLOR_CLOSE_HIRISE.brightness, closeHiriseT);
+  layer.gamma = lerp(midGamma, OPTICAL_COLOR_CLOSE_HIRISE.gamma, closeHiriseT);
 }
 
 function applyCtxColorForAltitude(
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   layer: any,
-  cameraHeightMeters: number
+  cameraHeightMeters: number,
+  closeHiriseT = 0
 ): void {
   if (!layer) return;
   const t = getAltitudeColorBlend(cameraHeightMeters);
-  layer.hue = lerp(CTX_COLOR_FAR.hue, CTX_COLOR_NEAR.hue, t);
-  layer.contrast = lerp(CTX_COLOR_FAR.contrast, CTX_COLOR_NEAR.contrast, t);
-  layer.brightness = lerp(CTX_COLOR_FAR.brightness, CTX_COLOR_NEAR.brightness, t);
-  layer.saturation = lerp(CTX_COLOR_FAR.saturation, CTX_COLOR_NEAR.saturation, t);
-  layer.gamma = lerp(CTX_COLOR_FAR.gamma, CTX_COLOR_NEAR.gamma, t);
+  const midHue = lerp(CTX_COLOR_FAR.hue, CTX_COLOR_NEAR.hue, t);
+  const midContrast = lerp(CTX_COLOR_FAR.contrast, CTX_COLOR_NEAR.contrast, t);
+  const midBrightness = lerp(CTX_COLOR_FAR.brightness, CTX_COLOR_NEAR.brightness, t);
+  const midSaturation = lerp(CTX_COLOR_FAR.saturation, CTX_COLOR_NEAR.saturation, t);
+  const midGamma = lerp(CTX_COLOR_FAR.gamma, CTX_COLOR_NEAR.gamma, t);
+
+  layer.hue = lerp(midHue, CTX_COLOR_CLOSE_HIRISE.hue, closeHiriseT);
+  layer.contrast = lerp(midContrast, CTX_COLOR_CLOSE_HIRISE.contrast, closeHiriseT);
+  layer.brightness = lerp(midBrightness, CTX_COLOR_CLOSE_HIRISE.brightness, closeHiriseT);
+  layer.saturation = lerp(midSaturation, CTX_COLOR_CLOSE_HIRISE.saturation, closeHiriseT);
+  layer.gamma = lerp(midGamma, CTX_COLOR_CLOSE_HIRISE.gamma, closeHiriseT);
 }
 
 function getTargetPinLabel(
@@ -681,6 +722,10 @@ export const MarsGlobe = forwardRef<MarsGlobeHandle, MarsGlobeProps>(function Ma
   ref
 ) {
   const containerRef = useRef<HTMLDivElement | null>(null);
+  const labelOverlayRef = useRef<HTMLDivElement | null>(null);
+  const visibleDomLabelHitsRef = useRef<
+    Array<{ targetId: string; left: number; right: number; top: number; bottom: number }>
+  >([]);
   const viewerRef = useRef<CesiumViewer | null>(null);
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   const marsEllipsoidRef = useRef<any>(null);
@@ -1945,21 +1990,21 @@ export const MarsGlobe = forwardRef<MarsGlobeHandle, MarsGlobeProps>(function Ma
       configureLayerFiltering(hLayer);
       hLayer.show = false;
       hLayer.alpha = 0.0;
-      hLayer.contrast = 1.16;
-      hLayer.brightness = 0.99;
-      hLayer.gamma = 0.90;
+      hLayer.contrast = 1.24;
+      hLayer.brightness = 1.04;
+      hLayer.gamma = 0.96;
       hLayer.saturation = 1.0;
       hiriseLayers.push(hLayer);
     }
     hiriseLayersRef.current = hiriseLayers;
 
-    // 2a-tint. Progressive ferric-oxide red surface glaze below 500 km (tints grayscale CTX1 too)
+    // 2a-tint. Warm dusty clay-terracotta surface tone (#d67e46 -> ~#A17A62) unifying Viking, CTX & HiRISE
     const redTintCanvas = document.createElement('canvas');
     redTintCanvas.width = 8;
     redTintCanvas.height = 8;
     const redTintCtx = redTintCanvas.getContext('2d');
     if (redTintCtx) {
-      redTintCtx.fillStyle = '#b83416';
+      redTintCtx.fillStyle = '#d67e46';
       redTintCtx.fillRect(0, 0, 8, 8);
     }
     const redTintProvider = new Cesium.SingleTileImageryProvider({
@@ -1969,12 +2014,13 @@ export const MarsGlobe = forwardRef<MarsGlobeHandle, MarsGlobeProps>(function Ma
       ellipsoid: marsEllipsoid,
     });
     const redTintLayer = viewer.imageryLayers.addImageryProvider(redTintProvider);
-    redTintLayer.show = false;
-    redTintLayer.alpha = 0.0;
+    configureLayerFiltering(redTintLayer);
+    redTintLayer.show = mapStyleRef.current === 'optical';
+    redTintLayer.alpha = mapStyleRef.current === 'optical' ? SURFACE_RED_TINT_FAR_ALPHA : 0.0;
     redTintLayerRef.current = redTintLayer;
 
     // 2b. 3D Horizon-Emerging Martian Sky Dome Shell:
-    //     1,500 km -> 160 km: delicate milky-white planetary limb hug (ppp.jfif) fading cleanly into space
+    //     2,000 km -> 160 km: delicate milky-white planetary limb hug increasing linearly with zoom in
     //     160 km -> 38 km: smooth emergence into warm sandy-peach horizon & dusky-rose / muted-amber sky.
     const horizonAtmosphereMaterial = new Cesium.Material({
       fabric: {
@@ -1987,6 +2033,7 @@ export const MarsGlobe = forwardRef<MarsGlobeHandle, MarsGlobeProps>(function Ma
           u_atmRiseT: 0.0,
           u_orbitalMaxElevRad: 0.25,
           u_opacity: 0.0,
+          u_hazeRegulator: 0.55,
           u_shadowEnabled: initialShadowEnabled ? 1.0 : 0.0,
           u_opticalBoost: 1.0,
           u_localDayScale: 1.0,
@@ -1999,6 +2046,7 @@ export const MarsGlobe = forwardRef<MarsGlobeHandle, MarsGlobeProps>(function Ma
           uniform float u_atmRiseT;
           uniform float u_orbitalMaxElevRad;
           uniform float u_opacity;
+          uniform float u_hazeRegulator;
           uniform float u_shadowEnabled;
           uniform float u_opticalBoost;
           uniform float u_localDayScale;
@@ -2019,14 +2067,13 @@ export const MarsGlobe = forwardRef<MarsGlobeHandle, MarsGlobeProps>(function Ma
             float horizonGlowT = smoothstep(0.0, 0.68, atmRiseT);
             float zenithVeilT = pow(max(atmRiseT, 1e-4), 1.85);
 
-            // Delicate, tight milky-white orbital limb rim (1,500 km -> 160 km),
-            // dissolving rapidly into pure black space with zero thick yellow outer band.
+            // Delicate, bounded milky-white orbital limb rim that never clips solid white or vanishes
             float orbitalScale = mix(
               0.0125,
               0.0052,
               clamp((u_camAltitudeKm - 140.0) / 700.0, 0.0, 1.0)
             );
-            float orbitalBelowFade = smoothstep(-0.028, 0.0025, elevAboveHorizon);
+            float orbitalBelowFade = smoothstep(-0.008, 0.003, elevAboveHorizon);
             float shellEdgeFade = mix(
               1.0 - smoothstep(
                 u_orbitalMaxElevRad * 0.06,
@@ -2038,11 +2085,12 @@ export const MarsGlobe = forwardRef<MarsGlobeHandle, MarsGlobeProps>(function Ma
             );
             float orbitalDepth = exp(-max(elevAboveHorizon, 0.0) / orbitalScale) * orbitalBelowFade * shellEdgeFade;
             vec3 orbitalWhitishColor = mix(
-              vec3(0.83, 0.88, 0.96),
-              vec3(0.97, 0.96, 0.96),
+              vec3(0.58, 0.62, 0.68),
+              vec3(0.67, 0.68, 0.72),
               smoothstep(0.22, 0.92, orbitalDepth)
             );
-            float orbitalAlpha = pow(max(orbitalDepth, 1e-4), 2.1) * 0.86 * shellEdgeFade;
+            float regScale = clamp(0.45 + 0.65 * clamp(u_hazeRegulator, 0.15, 0.85), 0.50, 1.02);
+            float orbitalAlpha = pow(max(orbitalDepth, 1e-4), 2.15) * 0.40 * regScale * shellEdgeFade;
 
             // Low-altitude Martian sky dome: horizon builds first, then upper dusky-rose sky seals overhead
             float scaleAngle = mix(orbitalScale, 0.36, horizonGlowT);
@@ -2051,39 +2099,39 @@ export const MarsGlobe = forwardRef<MarsGlobeHandle, MarsGlobeProps>(function Ma
 
             vec3 sunDirEC = normalize(u_sunDirEC);
             float sunAlign = clamp(dot(rayDirEC, sunDirEC), 0.0, 1.0);
-            float mieForward = pow(max(sunAlign, 1e-4), 3.0) * 0.14;
+            float mieForward = pow(max(sunAlign, 1e-4), 3.0) * 0.09;
             float orbitalNdotL = dot(rayDirEC, sunDirEC);
-            float orbitalDayMask = mix(1.0, 0.14 + 0.86 * smoothstep(-0.42, 0.25, orbitalNdotL), u_shadowEnabled);
+            float orbitalDayMask = mix(1.0, 0.18 + 0.82 * smoothstep(-0.42, 0.25, orbitalNdotL), u_shadowEnabled);
             float dayMask = mix(orbitalDayMask, u_localDayScale, horizonGlowT);
 
-            // Luminous pale creamy-sand/caramel horizon -> warm sandy-peach -> muted amber -> dusky rose zenith
-            vec3 caramelTone = mix(vec3(0.91, 0.84, 0.75), vec3(0.95, 0.89, 0.80), u_opticalBoost);
-            vec3 lowerSkyTone = mix(vec3(0.84, 0.72, 0.61), vec3(0.89, 0.77, 0.65), u_opticalBoost);
-            vec3 midSkyTone = mix(vec3(0.71, 0.55, 0.45), vec3(0.76, 0.59, 0.48), u_opticalBoost);
-            vec3 zenithTone = mix(vec3(0.50, 0.35, 0.33), vec3(0.56, 0.39, 0.36), u_opticalBoost);
+            // Softened, less bright dusty-caramel horizon -> muted sandy-peach -> dusky amber -> twilight rose zenith
+            vec3 caramelTone = mix(vec3(0.66, 0.54, 0.44), vec3(0.70, 0.58, 0.47), u_opticalBoost);
+            vec3 lowerSkyTone = mix(vec3(0.56, 0.44, 0.36), vec3(0.60, 0.47, 0.38), u_opticalBoost);
+            vec3 midSkyTone = mix(vec3(0.43, 0.32, 0.26), vec3(0.47, 0.35, 0.29), u_opticalBoost);
+            vec3 zenithTone = mix(vec3(0.27, 0.19, 0.18), vec3(0.31, 0.22, 0.20), u_opticalBoost);
 
             vec3 martianSkyColor = mix(zenithTone, midSkyTone, smoothstep(0.03, 0.34, opticalDepth));
             martianSkyColor = mix(martianSkyColor, lowerSkyTone, smoothstep(0.34, 0.72, opticalDepth));
             martianSkyColor = mix(martianSkyColor, caramelTone, smoothstep(0.72, 0.98, opticalDepth));
-            martianSkyColor += vec3(0.12, 0.09, 0.06) * mieForward * (0.25 + 0.75 * opticalDepth);
+            martianSkyColor += vec3(0.07, 0.05, 0.035) * mieForward * (0.25 + 0.75 * opticalDepth);
 
             float horizonEmergence = exp(-max(elevAboveHorizon, 0.0) / mix(0.05, 0.17, horizonGlowT)) * belowFade;
-            martianSkyColor = mix(martianSkyColor, caramelTone, horizonEmergence * horizonGlowT * 0.46);
-            martianSkyColor = min(martianSkyColor, vec3(0.97, 0.92, 0.84));
+            martianSkyColor = mix(martianSkyColor, caramelTone, horizonEmergence * horizonGlowT * 0.48);
+            martianSkyColor = min(martianSkyColor, vec3(0.74, 0.64, 0.54));
 
-            // Smoothly blend from the orbital whitish horizon rim into the full Martian sky
+            // Smoothly blend from the orbital limb rim into the full Martian sky
             vec3 skyColor = mix(orbitalWhitishColor, martianSkyColor, horizonGlowT);
 
             float martianHorizonAlpha = pow(max(opticalDepth, 1e-4), 0.72) * (0.95 + 0.60 * horizonGlowT);
             float skyAlpha = clamp(max(mix(orbitalAlpha, martianHorizonAlpha, horizonGlowT), zenithVeilT), 0.0, 1.0);
 
-            float orbitalGain = mix(0.92, 1.0, u_opticalBoost);
-            float martianGain = mix(0.76 + 0.18 * opticalDepth, 0.82 + 0.20 * opticalDepth, u_opticalBoost)
-              + atmRiseT * (0.02 + 0.04 * horizonEmergence);
+            float orbitalGain = mix(0.66, 0.72, u_opticalBoost);
+            float martianGain = mix(0.64 + 0.14 * opticalDepth, 0.68 + 0.15 * opticalDepth, u_opticalBoost)
+              + atmRiseT * (0.015 + 0.03 * horizonEmergence);
             float surfaceGain = mix(orbitalGain, martianGain, horizonGlowT);
 
             material.diffuse = vec3(0.0);
-            material.emission = clamp(skyColor * surfaceGain * dayMask, vec3(0.0), vec3(0.99));
+            material.emission = clamp(skyColor * surfaceGain * dayMask, vec3(0.0), vec3(0.72));
             material.alpha = clamp(max(skyAlpha * dayMask, zenithVeilT) * u_opacity, 0.0, 1.0);
             return material;
           }
@@ -2125,6 +2173,7 @@ export const MarsGlobe = forwardRef<MarsGlobeHandle, MarsGlobeProps>(function Ma
       show: false,
     });
     viewer.scene.primitives.add(horizonAtmospherePrimitive);
+    viewer.scene.primitives.lowerToBottom?.(horizonAtmospherePrimitive);
     horizonAtmospherePrimitiveRef.current = horizonAtmospherePrimitive;
 
     // 2b-horizon. Optical surface horizon haze (1,500 km -> surface atmosphere: milky-white curved-limb veil
@@ -2141,6 +2190,7 @@ export const MarsGlobe = forwardRef<MarsGlobeHandle, MarsGlobeProps>(function Ma
           uniform float u_marsRadiusM;
           uniform float u_hazeStart;
           uniform float u_atmRiseT;
+          uniform float u_hazeRegulator;
           uniform float u_shadowEnabled;
           uniform vec3 u_midFadeColor;
           uniform vec3 u_farFadeColor;
@@ -2168,22 +2218,27 @@ export const MarsGlobe = forwardRef<MarsGlobeHandle, MarsGlobeProps>(function Ma
             );
             float orbitalLimbCurve = pow(smoothstep(u_hazeStart, 1.0, 1.0 - mu), 1.8);
 
-            // Low-altitude distance-based aerial perspective for near-surface valleys & ridges
-            float dNorm = clamp((distRatio - 0.18) / 0.82, 0.0, 1.35);
-            float lowAltCurve = dNorm <= 0.0 ? 0.0 : (1.0 - exp(-pow(max(dNorm * 1.45, 1e-4), 1.65)));
+            // Low-altitude distance-based aerial perspective fog for near-surface valleys & ridges
+            float dNorm = clamp((distRatio - 0.06) / 0.94, 0.0, 1.45);
+            float lowAltCurve = dNorm <= 0.0 ? 0.0 : (1.0 - exp(-pow(max(dNorm * 2.05, 1e-4), 1.32)));
 
-            float hazeCurve = mix(orbitalLimbCurve, max(orbitalLimbCurve * 0.35, lowAltCurve), u_atmRiseT);
+            float hazeCurve = mix(orbitalLimbCurve, max(orbitalLimbCurve * 0.42, lowAltCurve), u_atmRiseT);
             float baseLum = dot(rgb, vec3(0.299, 0.587, 0.114));
-            float litWeight = mix(1.0, 0.10 + 0.90 * smoothstep(0.012, 0.10, baseLum), u_shadowEnabled);
+            // Keep crater shadows softly veiled in horizon fog instead of dropping stark dark specks
+            float litWeight = mix(1.0, 0.58 + 0.42 * smoothstep(0.012, 0.10, baseLum), u_shadowEnabled);
+
+            float regClamp = clamp(u_hazeRegulator, 0.15, 0.85);
+            float regFactor = 0.58 + 0.58 * regClamp;
 
             float distanceFade = hazeCurve * u_fadeIntensity * litWeight;
             float edgeBoost = edgeStrength > 0.0
-              ? clamp((0.20 + 0.45 * u_fadeIntensity) * litWeight, 0.0, 0.86) * edgeStrength
+              ? clamp((0.24 + 0.42 * u_fadeIntensity) * litWeight, 0.0, 0.74) * edgeStrength
               : 0.0;
-            float maxCap = mix(0.88, 0.62, u_atmRiseT);
-            float fadeAmount = clamp(max(distanceFade, edgeBoost), 0.0, maxCap);
+            float rawFade = max(distanceFade, edgeBoost);
+            float maxCap = clamp(mix(0.66, 0.78, u_atmRiseT) * regFactor, 0.36, 0.80);
+            float fadeAmount = maxCap * (1.0 - exp(-rawFade * 2.15));
 
-            float colorT = mix(smoothstep(0.12, 0.92, orbitalLimbCurve), smoothstep(0.25, 0.95, dNorm), u_atmRiseT);
+            float colorT = mix(smoothstep(0.10, 0.92, orbitalLimbCurve), smoothstep(0.18, 0.92, dNorm), u_atmRiseT);
             vec3 horizonColor = mix(u_midFadeColor, u_farFadeColor, colorT);
             return mix(rgb, horizonColor, fadeAmount);
           }
@@ -2238,6 +2293,19 @@ export const MarsGlobe = forwardRef<MarsGlobeHandle, MarsGlobeProps>(function Ma
               (isSky && (!isSkyDepth(dUp2) || !isSkyDepth(dDn2) || !isSkyDepth(dLt2) || !isSkyDepth(dRt2))) ||
               (!isSky && (isSkyDepth(dUp2) || isSkyDepth(dDn2) || isSkyDepth(dLt2) || isSkyDepth(dRt2)));
 
+            vec3 cUL = texture(colorTexture, uvUL).rgb;
+            vec3 cUp = texture(colorTexture, uvUp).rgb;
+            vec3 cUR = texture(colorTexture, uvUR).rgb;
+            vec3 cLt = texture(colorTexture, uvLt).rgb;
+            vec3 cRt = texture(colorTexture, uvRt).rgb;
+            vec3 cDL = texture(colorTexture, uvDL).rgb;
+            vec3 cDn = texture(colorTexture, uvDn).rgb;
+            vec3 cDR = texture(colorTexture, uvDR).rgb;
+            vec3 cUp2 = texture(colorTexture, uvUp2).rgb;
+            vec3 cDn2 = texture(colorTexture, uvDn2).rgb;
+            vec3 cLt2 = texture(colorTexture, uvLt2).rgb;
+            vec3 cRt2 = texture(colorTexture, uvRt2).rgb;
+
             float distC = isSky ? max(2400.0, u_horizonDistM) : getEyeDistM(gl_FragCoord.xy, rawDepth);
             vec3 terrainRgb = isSky
               ? baseColor.rgb
@@ -2269,21 +2337,21 @@ export const MarsGlobe = forwardRef<MarsGlobeHandle, MarsGlobeProps>(function Ma
               if (isSky) {
                 vec3 edgeSum = vec3(0.0);
                 float edgeCount = 0.0;
-                if (sUp < 0.5) { edgeSum += texture(colorTexture, uvUp).rgb * 2.0; edgeCount += 2.0; }
-                if (sDn < 0.5) { edgeSum += texture(colorTexture, uvDn).rgb * 2.0; edgeCount += 2.0; }
-                if (sLt < 0.5) { edgeSum += texture(colorTexture, uvLt).rgb * 2.0; edgeCount += 2.0; }
-                if (sRt < 0.5) { edgeSum += texture(colorTexture, uvRt).rgb * 2.0; edgeCount += 2.0; }
-                if (sUL < 0.5) { edgeSum += texture(colorTexture, uvUL).rgb; edgeCount += 1.0; }
-                if (sUR < 0.5) { edgeSum += texture(colorTexture, uvUR).rgb; edgeCount += 1.0; }
-                if (sDL < 0.5) { edgeSum += texture(colorTexture, uvDL).rgb; edgeCount += 1.0; }
-                if (sDR < 0.5) { edgeSum += texture(colorTexture, uvDR).rgb; edgeCount += 1.0; }
+                if (sUp < 0.5) { edgeSum += cUp * 2.0; edgeCount += 2.0; }
+                if (sDn < 0.5) { edgeSum += cDn * 2.0; edgeCount += 2.0; }
+                if (sLt < 0.5) { edgeSum += cLt * 2.0; edgeCount += 2.0; }
+                if (sRt < 0.5) { edgeSum += cRt * 2.0; edgeCount += 2.0; }
+                if (sUL < 0.5) { edgeSum += cUL; edgeCount += 1.0; }
+                if (sUR < 0.5) { edgeSum += cUR; edgeCount += 1.0; }
+                if (sDL < 0.5) { edgeSum += cDL; edgeCount += 1.0; }
+                if (sDR < 0.5) { edgeSum += cDR; edgeCount += 1.0; }
 
                 vec3 adjTerrain = edgeCount > 0.0
                   ? edgeSum / edgeCount
-                  : (!isSkyDepth(dDn2) ? texture(colorTexture, uvDn2).rgb
-                    : (!isSkyDepth(dUp2) ? texture(colorTexture, uvUp2).rgb
-                    : (!isSkyDepth(dLt2) ? texture(colorTexture, uvLt2).rgb
-                    : (!isSkyDepth(dRt2) ? texture(colorTexture, uvRt2).rgb : baseColor.rgb))));
+                  : (!isSkyDepth(dDn2) ? cDn2
+                    : (!isSkyDepth(dUp2) ? cUp2
+                    : (!isSkyDepth(dLt2) ? cLt2
+                    : (!isSkyDepth(dRt2) ? cRt2 : baseColor.rgb))));
                 adjTerrain = applyOpticalHorizonHaze(adjTerrain, max(2400.0, u_horizonDistM), 1.0);
 
                 float blendT = isDirectEdge
@@ -2294,21 +2362,21 @@ export const MarsGlobe = forwardRef<MarsGlobeHandle, MarsGlobeProps>(function Ma
               } else {
                 vec3 skySum = vec3(0.0);
                 float skyCount = 0.0;
-                if (sUp > 0.5) { skySum += texture(colorTexture, uvUp).rgb * 2.0; skyCount += 2.0; }
-                if (sDn > 0.5) { skySum += texture(colorTexture, uvDn).rgb * 2.0; skyCount += 2.0; }
-                if (sLt > 0.5) { skySum += texture(colorTexture, uvLt).rgb * 2.0; skyCount += 2.0; }
-                if (sRt > 0.5) { skySum += texture(colorTexture, uvRt).rgb * 2.0; skyCount += 2.0; }
-                if (sUL > 0.5) { skySum += texture(colorTexture, uvUL).rgb; skyCount += 1.0; }
-                if (sUR > 0.5) { skySum += texture(colorTexture, uvUR).rgb; skyCount += 1.0; }
-                if (sDL > 0.5) { skySum += texture(colorTexture, uvDL).rgb; skyCount += 1.0; }
-                if (sDR > 0.5) { skySum += texture(colorTexture, uvDR).rgb; skyCount += 1.0; }
+                if (sUp > 0.5) { skySum += cUp * 2.0; skyCount += 2.0; }
+                if (sDn > 0.5) { skySum += cDn * 2.0; skyCount += 2.0; }
+                if (sLt > 0.5) { skySum += cLt * 2.0; skyCount += 2.0; }
+                if (sRt > 0.5) { skySum += cRt * 2.0; skyCount += 2.0; }
+                if (sUL > 0.5) { skySum += cUL; skyCount += 1.0; }
+                if (sUR > 0.5) { skySum += cUR; skyCount += 1.0; }
+                if (sDL > 0.5) { skySum += cDL; skyCount += 1.0; }
+                if (sDR > 0.5) { skySum += cDR; skyCount += 1.0; }
 
                 vec3 adjSky = skyCount > 0.0
                   ? skySum / skyCount
-                  : (isSkyDepth(dUp2) ? texture(colorTexture, uvUp2).rgb
-                    : (isSkyDepth(dDn2) ? texture(colorTexture, uvDn2).rgb
-                    : (isSkyDepth(dLt2) ? texture(colorTexture, uvLt2).rgb
-                    : (isSkyDepth(dRt2) ? texture(colorTexture, uvRt2).rgb : terrainRgb))));
+                  : (isSkyDepth(dUp2) ? cUp2
+                    : (isSkyDepth(dDn2) ? cDn2
+                    : (isSkyDepth(dLt2) ? cLt2
+                    : (isSkyDepth(dRt2) ? cRt2 : terrainRgb))));
                 float blendS = isDirectEdge
                   ? clamp(localSkyFrac * 1.15, 0.0, 0.78)
                   : clamp(localSkyFrac * 0.52, 0.0, 0.34);
@@ -2323,6 +2391,8 @@ export const MarsGlobe = forwardRef<MarsGlobeHandle, MarsGlobeProps>(function Ma
             }
 
             // 2. Internal terrain ridgeline & cliff contour depth-discontinuity AA
+            // Use second-difference (Laplacian) check so smooth tilted terrain slopes at close zoom
+            // do not trigger AA blur, firing only on genuine abrupt ridge/cliff silhouettes.
             float distUp = getEyeDistM(gl_FragCoord.xy + vec2(0.0, 1.0), dUp);
             float distDn = getEyeDistM(gl_FragCoord.xy - vec2(0.0, 1.0), dDn);
             float distLt = getEyeDistM(gl_FragCoord.xy - vec2(1.0, 0.0), dLt);
@@ -2334,7 +2404,11 @@ export const MarsGlobe = forwardRef<MarsGlobeHandle, MarsGlobeProps>(function Ma
             float relRt = abs(distRt - distC) / max(min(distRt, distC), 35.0);
             float maxRelJump = max(max(relUp, relDn), max(relLt, relRt));
 
-            if (maxRelJump > 0.028) {
+            float lapV = abs((distUp - distC) - (distC - distDn)) / max(distC, 45.0);
+            float lapH = abs((distRt - distC) - (distC - distLt)) / max(distC, 45.0);
+            float maxLap = max(lapV, lapH);
+
+            if (maxRelJump > 0.045 && maxLap > 0.055) {
               vec2 dGrad = vec2(distRt - distLt, distUp - distDn);
               vec2 rTangent = length(dGrad) > 1e-4 ? normalize(vec2(-dGrad.y, dGrad.x)) : vec2(1.0, 0.0);
               vec2 uvT1 = clamp(v_textureCoordinates + rTangent * texel, vec2(0.0), vec2(1.0));
@@ -2346,21 +2420,21 @@ export const MarsGlobe = forwardRef<MarsGlobeHandle, MarsGlobeProps>(function Ma
               vec3 jumpRgb = terrainRgb;
               float jumpDist = distC;
               if (relUp >= relDn && relUp >= relLt && relUp >= relRt) {
-                jumpRgb = texture(colorTexture, uvUp).rgb;
+                jumpRgb = cUp;
                 jumpDist = distUp;
               } else if (relDn >= relLt && relDn >= relRt) {
-                jumpRgb = texture(colorTexture, uvDn).rgb;
+                jumpRgb = cDn;
                 jumpDist = distDn;
               } else if (relLt >= relRt) {
-                jumpRgb = texture(colorTexture, uvLt).rgb;
+                jumpRgb = cLt;
                 jumpDist = distLt;
               } else {
-                jumpRgb = texture(colorTexture, uvRt).rgb;
+                jumpRgb = cRt;
                 jumpDist = distRt;
               }
               jumpRgb = applyOpticalHorizonHaze(jumpRgb, jumpDist, 0.0);
 
-              float ridgeBlend = smoothstep(0.028, 0.18, maxRelJump) * 0.44;
+              float ridgeBlend = smoothstep(0.045, 0.20, maxRelJump) * 0.44;
               vec3 ridgeAA = mix(tangentSmooth, jumpRgb, ridgeBlend);
               out_FragColor = vec4(ridgeAA, baseColor.a);
               return;
@@ -2373,11 +2447,12 @@ export const MarsGlobe = forwardRef<MarsGlobeHandle, MarsGlobeProps>(function Ma
           u_fadeIntensity: 0.0,
           u_horizonDistM: 120000.0,
           u_marsRadiusM: MARS_CONSTANTS.EQUATORIAL_RADIUS,
-          u_hazeStart: 0.36,
+          u_hazeStart: 0.32,
           u_atmRiseT: 0.0,
+          u_hazeRegulator: 0.55,
           u_shadowEnabled: initialShadowEnabled ? 1.0 : 0.0,
-          u_midFadeColor: new Cesium.Cartesian3(0.92, 0.90, 0.89),
-          u_farFadeColor: new Cesium.Cartesian3(0.97, 0.97, 0.98),
+          u_midFadeColor: new Cesium.Cartesian3(0.64, 0.64, 0.67),
+          u_farFadeColor: new Cesium.Cartesian3(0.70, 0.71, 0.74),
         },
       });
       if (horizonDistanceFadeStage) {
@@ -2467,6 +2542,7 @@ export const MarsGlobe = forwardRef<MarsGlobeHandle, MarsGlobeProps>(function Ma
       show: showInitialClouds,
     });
     viewer.scene.primitives.add(cloudShellPrimitive);
+    viewer.scene.primitives.lowerToBottom?.(cloudShellPrimitive);
     cloudShellPrimitiveRef.current = cloudShellPrimitive;
 
     // 3. Grayscale MOLA/HRSC Terrain Relief Base (used beneath Temperature & Elevation modes)
@@ -2624,11 +2700,12 @@ export const MarsGlobe = forwardRef<MarsGlobeHandle, MarsGlobeProps>(function Ma
             id,
             position: makeGridPoint(latitude, longitude, 850),
             label: {
+              show: false,
               text,
-              font: '600 11px "Chakra Petch", sans-serif',
-              fillColor: Cesium.Color.fromCssColorString('#dbeafe').withAlpha(0.82),
+              font: '600 12px "Chakra Petch", sans-serif',
+              fillColor: Cesium.Color.fromCssColorString('#dbeafe').withAlpha(0.86),
               outlineColor: Cesium.Color.fromCssColorString('#07111c').withAlpha(0.95),
-              outlineWidth: 3,
+              outlineWidth: 2.5,
               style: Cesium.LabelStyle.FILL_AND_OUTLINE,
               horizontalOrigin: Cesium.HorizontalOrigin.CENTER,
               verticalOrigin: Cesium.VerticalOrigin.CENTER,
@@ -2750,13 +2827,14 @@ export const MarsGlobe = forwardRef<MarsGlobeHandle, MarsGlobeProps>(function Ma
             disableDepthTestDistance: Number.POSITIVE_INFINITY,
           },
           label: {
+            show: false,
             text: satelliteLabelTextProperty,
             font: isPrimaryLabel
               ? '700 15px "Chakra Petch", sans-serif'
-              : '600 12px "Chakra Petch", sans-serif',
+              : '600 13px "Chakra Petch", sans-serif',
             fillColor: Cesium.Color.WHITE,
             outlineColor: Cesium.Color.fromCssColorString('#05070B'),
-            outlineWidth: isPrimaryLabel ? 3.5 : 3,
+            outlineWidth: isPrimaryLabel ? 3 : 2.5,
             style: Cesium.LabelStyle.FILL_AND_OUTLINE,
             verticalOrigin: Cesium.VerticalOrigin.BOTTOM,
             pixelOffset: farLabelOffset,
@@ -2932,13 +3010,14 @@ export const MarsGlobe = forwardRef<MarsGlobeHandle, MarsGlobeProps>(function Ma
             disableDepthTestDistance: Number.POSITIVE_INFINITY,
           },
           label: {
+            show: false,
             text: getTargetPinLabel(target, weatherEnabledRef.current, loadedTemperatureLsRef.current ?? 0),
             font: isPrimaryLabel
               ? '700 15px "Chakra Petch", sans-serif'
-              : '600 12px "Chakra Petch", sans-serif',
+              : '600 13px "Chakra Petch", sans-serif',
             fillColor: Cesium.Color.WHITE,
             outlineColor: Cesium.Color.fromCssColorString('#05070B'),
-            outlineWidth: isPrimaryLabel ? 3.5 : 3,
+            outlineWidth: isPrimaryLabel ? 3 : 2.5,
             style: Cesium.LabelStyle.FILL_AND_OUTLINE,
             verticalOrigin: Cesium.VerticalOrigin.BOTTOM,
             pixelOffset: farLabelOffset,
@@ -3017,13 +3096,14 @@ export const MarsGlobe = forwardRef<MarsGlobeHandle, MarsGlobeProps>(function Ma
             disableDepthTestDistance: Number.POSITIVE_INFINITY,
           },
           label: {
+            show: false,
             text: getTargetPinLabel(target, weatherEnabledRef.current, loadedTemperatureLsRef.current ?? 0),
             font: isPrimaryLabel
               ? '700 15px "Chakra Petch", sans-serif'
-              : '600 12px "Chakra Petch", sans-serif',
+              : '600 13px "Chakra Petch", sans-serif',
             fillColor: Cesium.Color.WHITE,
             outlineColor: Cesium.Color.fromCssColorString('#05070B'),
-            outlineWidth: isPrimaryLabel ? 3.5 : 3,
+            outlineWidth: isPrimaryLabel ? 3 : 2.5,
             style: Cesium.LabelStyle.FILL_AND_OUTLINE,
             verticalOrigin: Cesium.VerticalOrigin.BOTTOM,
             pixelOffset: farLabelOffset,
@@ -3278,6 +3358,7 @@ export const MarsGlobe = forwardRef<MarsGlobeHandle, MarsGlobeProps>(function Ma
         disableDepthTestDistance: Number.POSITIVE_INFINITY,
       },
       label: {
+        show: false,
         text: 'START',
         font: '700 12px "Chakra Petch", sans-serif',
         fillColor: Cesium.Color.fromCssColorString('#6EE7B7'),
@@ -3312,6 +3393,7 @@ export const MarsGlobe = forwardRef<MarsGlobeHandle, MarsGlobeProps>(function Ma
         disableDepthTestDistance: Number.POSITIVE_INFINITY,
       },
       label: {
+        show: false,
         text: 'DEST',
         font: '700 12px "Chakra Petch", sans-serif',
         fillColor: Cesium.Color.fromCssColorString('#67E8F9'),
@@ -4027,6 +4109,19 @@ export const MarsGlobe = forwardRef<MarsGlobeHandle, MarsGlobeProps>(function Ma
       return found;
     };
 
+    const pickDomLabelTarget = (winPos: { x?: number; y?: number } | unknown): MarsTarget | undefined => {
+      const pos = winPos as { x?: number; y?: number } | undefined;
+      if (!pos || typeof pos.x !== 'number' || typeof pos.y !== 'number') return undefined;
+      const hits = visibleDomLabelHitsRef.current;
+      for (let i = 0; i < hits.length; i++) {
+        const h = hits[i];
+        if (pos.x >= h.left && pos.x <= h.right && pos.y >= h.top && pos.y <= h.bottom) {
+          return resolvePickedTarget(h.targetId);
+        }
+      }
+      return undefined;
+    };
+
     const createTerrainRingSamples = (
       centerLatDeg: number,
       centerLonDeg: number,
@@ -4276,16 +4371,16 @@ export const MarsGlobe = forwardRef<MarsGlobeHandle, MarsGlobeProps>(function Ma
       if (routeModeRef.current) {
         let pickedEndpoint: RouteEndpoint | null = null;
         const pickedObj = viewer.scene.pick(click.position);
-        if (pickedObj?.id) {
-          const matchedPin = resolvePickedTarget(pickedObj.id.id);
-          if (matchedPin && matchedPin.category !== 'satellite') {
-            pickedEndpoint = {
-              latDeg: matchedPin.latitude,
-              lonDeg: matchedPin.longitude,
-              elevMeters: sampleElevationAt(matchedPin.longitude, matchedPin.latitude),
-              label: matchedPin.shortName,
-            };
-          }
+        const matchedPin =
+          (pickedObj?.id ? resolvePickedTarget(pickedObj.id.id) : undefined) ??
+          pickDomLabelTarget(click.position);
+        if (matchedPin && matchedPin.category !== 'satellite') {
+          pickedEndpoint = {
+            latDeg: matchedPin.latitude,
+            lonDeg: matchedPin.longitude,
+            elevMeters: sampleElevationAt(matchedPin.longitude, matchedPin.latitude),
+            label: matchedPin.shortName,
+          };
         }
 
         if (!pickedEndpoint) {
@@ -4443,16 +4538,17 @@ export const MarsGlobe = forwardRef<MarsGlobeHandle, MarsGlobeProps>(function Ma
       );
 
       const picked = viewer.scene.pick(click.position);
-      if (picked?.id) {
-        if (picked.id.id.startsWith('__mars-region-')) return;
-        const matched = resolvePickedTarget(picked.id.id);
-        if (matched) {
-          onSelectTargetRef.current(
-            matched.id === selectedTargetIdRef.current ? null : matched
-          );
-          return;
-        }
+      const pickedIsRegion = Boolean(picked?.id?.id?.startsWith('__mars-region-'));
+      const matched =
+        (picked?.id && !pickedIsRegion ? resolvePickedTarget(picked.id.id) : undefined) ??
+        pickDomLabelTarget(click.position);
+      if (matched) {
+        onSelectTargetRef.current(
+          matched.id === selectedTargetIdRef.current ? null : matched
+        );
+        return;
       }
+      if (pickedIsRegion) return;
       onSelectTargetRef.current(null);
     }, Cesium.ScreenSpaceEventType.LEFT_CLICK);
 
@@ -4466,12 +4562,12 @@ export const MarsGlobe = forwardRef<MarsGlobeHandle, MarsGlobeProps>(function Ma
         return;
       }
       const picked = viewer.scene.pick(doubleClick.position);
-      if (picked?.id) {
-        const matched = resolvePickedTarget(picked.id.id);
-        if (matched) {
-          onSelectTargetRef.current(matched);
-          zoomToTargetInternal(matched);
-        }
+      const matched =
+        (picked?.id ? resolvePickedTarget(picked.id.id) : undefined) ??
+        pickDomLabelTarget(doubleClick.position);
+      if (matched) {
+        onSelectTargetRef.current(matched);
+        zoomToTargetInternal(matched);
       }
     }, Cesium.ScreenSpaceEventType.LEFT_DOUBLE_CLICK);
 
@@ -4594,9 +4690,29 @@ export const MarsGlobe = forwardRef<MarsGlobeHandle, MarsGlobeProps>(function Ma
       updateCameraDaylight();
     });
 
-    // preRender: Horizon/Terrain Occlusion, Satellite/Rover LOD, and Screen-Space Label Anti-Overlap
+    // preRender: Horizon/Terrain Occlusion, Satellite/Rover LOD, and Native-DPI DOM Label Overlay
     const scratchWinPos = new Cesium.Cartesian2();
     let lastCloseTerrainOcclusion: boolean | null = null;
+    interface DomLabelPoolEntry {
+      el: HTMLSpanElement;
+      text: string;
+      fontSize: string;
+      fontWeight: string;
+      color: string;
+      strokeWidth: string;
+      width: number;
+      height: number;
+      visible: boolean;
+      lastSeenFrame: number;
+    }
+    const domLabelPool = new Map<string, DomLabelPoolEntry>();
+    let domLabelFrame = 0;
+    const terrainOcclusionCache = new Map<string, boolean>();
+    const lastOccCamPos = new Cesium.Cartesian3();
+    const lastOccCamDir = new Cesium.Cartesian3();
+    let hasOccBaseline = false;
+    const scratchOccRayDir = new Cesium.Cartesian3();
+
     const invEqR = 1 / MARS_CONSTANTS.EQUATORIAL_RADIUS;
     const invPolR = 1 / MARS_CONSTANTS.POLAR_RADIUS;
     // Hemisphere / horizon ray check that remains exact even when camera or surface points
@@ -4662,6 +4778,23 @@ export const MarsGlobe = forwardRef<MarsGlobeHandle, MarsGlobeProps>(function Ma
       const camClearanceM = getCameraHeightMeters();
       const closeTerrainOcclusion = camClearanceM < 200_000;
 
+      if (closeTerrainOcclusion) {
+        const camDirWC = viewer.camera.directionWC;
+        const occMoved =
+          !hasOccBaseline ||
+          Cesium.Cartesian3.distance(lastOccCamPos, camPosWC) > 1.5 ||
+          Cesium.Cartesian3.distance(lastOccCamDir, camDirWC) > 0.00025;
+        if (occMoved) {
+          terrainOcclusionCache.clear();
+          Cesium.Cartesian3.clone(camPosWC, lastOccCamPos);
+          Cesium.Cartesian3.clone(camDirWC, lastOccCamDir);
+          hasOccBaseline = true;
+        }
+      } else if (terrainOcclusionCache.size > 0 || hasOccBaseline) {
+        terrainOcclusionCache.clear();
+        hasOccBaseline = false;
+      }
+
       if (lastCloseTerrainOcclusion !== closeTerrainOcclusion) {
         lastCloseTerrainOcclusion = closeTerrainOcclusion;
         const nextDepthDist = closeTerrainOcclusion ? 0 : Number.POSITIVE_INFINITY;
@@ -4673,29 +4806,17 @@ export const MarsGlobe = forwardRef<MarsGlobeHandle, MarsGlobeProps>(function Ma
           if (!pin) continue;
           // eslint-disable-next-line @typescript-eslint/no-explicit-any
           const bb = pin.billboard as any;
-          // eslint-disable-next-line @typescript-eslint/no-explicit-any
-          const lbl = pin.label as any;
           if (bb) {
             bb.disableDepthTestDistance = nextDepthDist;
             bb.eyeOffset = nextEyeOffset;
-          }
-          if (lbl) {
-            lbl.disableDepthTestDistance = nextDepthDist;
-            lbl.eyeOffset = nextEyeOffset;
           }
         }
         for (const entry of customPinEntitiesRef.current.values()) {
           // eslint-disable-next-line @typescript-eslint/no-explicit-any
           const bb = entry.entity.billboard as any;
-          // eslint-disable-next-line @typescript-eslint/no-explicit-any
-          const lbl = entry.entity.label as any;
           if (bb) {
             bb.disableDepthTestDistance = nextDepthDist;
             bb.eyeOffset = closeTerrainOcclusion ? zeroEyeOffset : new Cesium.Cartesian3(0, 0, -5000);
-          }
-          if (lbl) {
-            lbl.disableDepthTestDistance = nextDepthDist;
-            lbl.eyeOffset = closeTerrainOcclusion ? zeroEyeOffset : new Cesium.Cartesian3(0, 0, -5000);
           }
         }
       }
@@ -4945,12 +5066,19 @@ export const MarsGlobe = forwardRef<MarsGlobeHandle, MarsGlobeProps>(function Ma
         }
       }
 
-      // 3. Screen-Space Label Anti-Overlap Pass (prevents close labels from clamping together)
+      // 3. Native-DPI DOM Label Overlay + Anti-Overlap Pass (eliminates WebGL SDF atlas blur at all altitudes)
+      const overlayEl = labelOverlayRef.current;
+      if (!overlayEl) return;
+      domLabelFrame += 1;
+
       const canvasW = viewer.scene.canvas.clientWidth;
       const canvasH = viewer.scene.canvas.clientHeight;
-      interface LabelCandidate {
-        // eslint-disable-next-line @typescript-eslint/no-explicit-any
-        label: any;
+      interface DomLabelCandidate {
+        id: string;
+        targetId?: string;
+        entry: DomLabelPoolEntry;
+        tx: number;
+        ty: number;
         left: number;
         right: number;
         top: number;
@@ -4958,51 +5086,185 @@ export const MarsGlobe = forwardRef<MarsGlobeHandle, MarsGlobeProps>(function Ma
         priority: number;
         distMeters: number;
       }
-      const candidates: LabelCandidate[] = [];
+      const candidates: DomLabelCandidate[] = [];
+
+      const isTerrainOccluded = (
+        cacheKey: string,
+        pos: { x: number; y: number; z: number },
+        distMeters: number
+      ): boolean => {
+        if (!closeTerrainOcclusion || typeof Cesium.Ray !== 'function') return false;
+        const cached = terrainOcclusionCache.get(cacheKey);
+        if (cached !== undefined) return cached;
+        Cesium.Cartesian3.subtract(pos, camPosWC, scratchOccRayDir);
+        if (Cesium.Cartesian3.magnitudeSquared(scratchOccRayDir) < 1e-6) {
+          terrainOcclusionCache.set(cacheKey, false);
+          return false;
+        }
+        Cesium.Cartesian3.normalize(scratchOccRayDir, scratchOccRayDir);
+        const ray = new Cesium.Ray(camPosWC, scratchOccRayDir);
+        const hit = viewer.scene.globe.pick(ray, viewer.scene);
+        if (!hit) {
+          terrainOcclusionCache.set(cacheKey, false);
+          return false;
+        }
+        const hitDist = Cesium.Cartesian3.distance(camPosWC, hit);
+        const occluded = hitDist + Math.max(250, distMeters * 0.035) < distMeters;
+        terrainOcclusionCache.set(cacheKey, occluded);
+        return occluded;
+      };
+
+      const ensureDomLabelEntry = (
+        id: string,
+        textStr: string,
+        fontSize: string,
+        fontWeight: string,
+        color: string,
+        strokeWidth: string
+      ): DomLabelPoolEntry => {
+        let entry = domLabelPool.get(id);
+        if (!entry) {
+          const el = document.createElement('span');
+          el.className = 'absolute left-0 top-0 whitespace-nowrap leading-[1.15]';
+          el.style.fontFamily = '"Chakra Petch", sans-serif';
+          el.style.paintOrder = 'stroke fill';
+          el.style.textShadow = '0 1px 2px rgba(0, 0, 0, 0.85)';
+          el.style.letterSpacing = '0.015em';
+          el.style.visibility = 'hidden';
+          el.style.transform = 'translate3d(-9999px, -9999px, 0)';
+          overlayEl.appendChild(el);
+          entry = {
+            el,
+            text: '',
+            fontSize: '',
+            fontWeight: '',
+            color: '',
+            strokeWidth: '',
+            width: 0,
+            height: 0,
+            visible: false,
+            lastSeenFrame: domLabelFrame,
+          };
+          domLabelPool.set(id, entry);
+        }
+
+        let needsMeasure = entry.width === 0;
+        if (entry.fontSize !== fontSize) {
+          entry.el.style.fontSize = fontSize;
+          entry.fontSize = fontSize;
+          needsMeasure = true;
+        }
+        if (entry.fontWeight !== fontWeight) {
+          entry.el.style.fontWeight = fontWeight;
+          entry.fontWeight = fontWeight;
+          needsMeasure = true;
+        }
+        if (entry.color !== color) {
+          entry.el.style.color = color;
+          entry.color = color;
+        }
+        if (entry.strokeWidth !== strokeWidth) {
+          (entry.el.style as CSSStyleDeclaration & { WebkitTextStroke?: string }).WebkitTextStroke =
+            `${strokeWidth} rgba(5, 7, 11, 0.94)`;
+          entry.strokeWidth = strokeWidth;
+        }
+        if (entry.text !== textStr) {
+          entry.el.textContent = textStr;
+          entry.text = textStr;
+          needsMeasure = true;
+        }
+        if (needsMeasure) {
+          entry.width = entry.el.offsetWidth || Math.max(36, Math.round(textStr.length * 8.5));
+          entry.height = entry.el.offsetHeight || 18;
+        }
+        entry.lastSeenFrame = domLabelFrame;
+        return entry;
+      };
 
       const pushLabelCandidate = (
         entity: CesiumEntity,
         priority: number,
         isPrimary: boolean,
-        fallbackText: string
+        fallbackText: string,
+        opts?: {
+          targetId?: string;
+          fontSize?: string;
+          fontWeight?: string;
+          color?: string;
+          strokeWidth?: string;
+          verticalAlign?: 'bottom' | 'top' | 'center';
+          skipTerrainOcclusion?: boolean;
+          maxDistanceMeters?: number;
+          checkHorizon?: boolean;
+        }
       ) => {
         if (!entity.show || !entity.label || !entity.position?.getValue) return;
         // eslint-disable-next-line @typescript-eslint/no-explicit-any
         const lbl = entity.label as any;
-        const pos = entity.position.getValue(viewer.clock.currentTime);
+        if (lbl.show) lbl.show = false;
+
+        const pos = entity.position.getValue(viewer.clock.currentTime) as
+          | { x: number; y: number; z: number }
+          | undefined;
         if (!pos) return;
+        if (opts?.checkHorizon && !isPointVisibleAcrossMars(camPosWC, pos, camClearanceM)) return;
+
+        const distMeters = Cesium.Cartesian3.distance(camPosWC, pos);
+        if (opts?.maxDistanceMeters !== undefined && distMeters > opts.maxDistanceMeters) return;
+
         const win = Cesium.SceneTransforms.worldToWindowCoordinates(viewer.scene, pos, scratchWinPos);
-        if (!win || !Number.isFinite(win.x) || !Number.isFinite(win.y)) {
-          lbl.show = false;
+        if (!win || !Number.isFinite(win.x) || !Number.isFinite(win.y)) return;
+        if (win.x < -140 || win.x > canvasW + 140 || win.y < -70 || win.y > canvasH + 70) return;
+
+        if (!opts?.skipTerrainOcclusion && isTerrainOccluded(entity.id, pos, distMeters)) {
           return;
         }
-        if (win.x < -120 || win.x > canvasW + 120 || win.y < -60 || win.y > canvasH + 60) {
-          lbl.show = false;
-          return;
-        }
+
         const liveText =
           typeof lbl.text?.getValue === 'function'
             ? lbl.text.getValue(viewer.clock.currentTime)
             : lbl.text;
         const textStr = typeof liveText === 'string' && liveText.length > 0 ? liveText : fallbackText;
-        const charW = isPrimary ? 9.2 : 7.4;
-        const width = Math.max(36, textStr.length * charW + 14);
-        const height = isPrimary ? 23 : 18;
+
+        const entry = ensureDomLabelEntry(
+          entity.id,
+          textStr,
+          opts?.fontSize ?? (isPrimary ? '15px' : '13px'),
+          opts?.fontWeight ?? (isPrimary ? '700' : '600'),
+          opts?.color ?? '#FFFFFF',
+          opts?.strokeWidth ?? (isPrimary ? '3px' : '2.5px')
+        );
+
         const offsetX = lbl.pixelOffset?.x ?? 0;
         const offsetY = lbl.pixelOffset?.y ?? -6;
         const anchorX = win.x + offsetX;
         const anchorY = win.y + offsetY;
-        const isTopOrigin = lbl.verticalOrigin === Cesium.VerticalOrigin.TOP;
-        const top = isTopOrigin ? anchorY : anchorY - height;
-        const bottom = top + height;
-        const distMeters = Cesium.Cartesian3.distance(viewer.camera.positionWC, pos);
+        const align =
+          opts?.verticalAlign ??
+          (lbl.verticalOrigin === Cesium.VerticalOrigin.TOP
+            ? 'top'
+            : lbl.verticalOrigin === Cesium.VerticalOrigin.CENTER
+              ? 'center'
+              : 'bottom');
+
+        const tx = Math.round(anchorX - entry.width * 0.5);
+        const ty =
+          align === 'top'
+            ? Math.round(anchorY)
+            : align === 'center'
+              ? Math.round(anchorY - entry.height * 0.5)
+              : Math.round(anchorY - entry.height);
 
         candidates.push({
-          label: lbl,
-          left: anchorX - width * 0.5,
-          right: anchorX + width * 0.5,
-          top,
-          bottom,
+          id: entity.id,
+          targetId: opts?.targetId,
+          entry,
+          tx,
+          ty,
+          left: tx,
+          right: tx + entry.width,
+          top: ty,
+          bottom: ty + entry.height,
           priority,
           distMeters,
         });
@@ -5027,7 +5289,10 @@ export const MarsGlobe = forwardRef<MarsGlobeHandle, MarsGlobeProps>(function Ma
               : isPrimary
                 ? 500
                 : 250;
-        pushLabelCandidate(pin, priority, isPrimary, meta?.fallbackText ?? target.shortName);
+        pushLabelCandidate(pin, priority, isPrimary, meta?.fallbackText ?? target.shortName, {
+          targetId: target.id,
+          skipTerrainOcclusion: target.category === 'satellite',
+        });
       }
 
       for (const entry of customPinEntitiesRef.current.values()) {
@@ -5036,12 +5301,54 @@ export const MarsGlobe = forwardRef<MarsGlobeHandle, MarsGlobeProps>(function Ma
           entry.entity,
           isSelected ? 1000 : 800,
           false,
-          entry.entity.name ?? 'Pin'
+          entry.entity.name ?? 'Pin',
+          {
+            targetId: entry.entity.id,
+            color: '#BAE6FD',
+            strokeWidth: '2.5px',
+          }
         );
+      }
+
+      if (rs.startEntity && rs.startEntity.show) {
+        pushLabelCandidate(rs.startEntity, 950, false, 'START', {
+          fontSize: '12px',
+          fontWeight: '700',
+          color: '#6EE7B7',
+          strokeWidth: '2.5px',
+        });
+      }
+      if (rs.destEntity && rs.destEntity.show) {
+        pushLabelCandidate(rs.destEntity, 950, false, 'DEST', {
+          fontSize: '12px',
+          fontWeight: '700',
+          color: '#67E8F9',
+          strokeWidth: '2.5px',
+        });
+      }
+
+      for (const gridEnt of gridEntitiesRef.current) {
+        if (!gridEnt.label || !gridEnt.show) continue;
+        pushLabelCandidate(gridEnt, 50, false, gridEnt.id, {
+          fontSize: '12px',
+          fontWeight: '600',
+          color: 'rgba(219, 234, 254, 0.9)',
+          strokeWidth: '2.5px',
+          verticalAlign: 'center',
+          maxDistanceMeters: 14_000_000,
+          checkHorizon: true,
+        });
       }
 
       candidates.sort((a, b) => b.priority - a.priority || a.distMeters - b.distMeters);
       const placedBoxes: Array<{ left: number; right: number; top: number; bottom: number }> = [];
+      const nextDomHits: Array<{
+        targetId: string;
+        left: number;
+        right: number;
+        top: number;
+        bottom: number;
+      }> = [];
       const padX = 7;
       const padY = 5;
 
@@ -5059,16 +5366,46 @@ export const MarsGlobe = forwardRef<MarsGlobeHandle, MarsGlobeProps>(function Ma
             break;
           }
         }
-        cand.label.show = !overlaps;
         if (!overlaps) {
+          cand.entry.el.style.transform = `translate3d(${cand.tx}px, ${cand.ty}px, 0)`;
+          if (!cand.entry.visible) {
+            cand.entry.el.style.visibility = 'visible';
+            cand.entry.visible = true;
+          }
           placedBoxes.push({
             left: cand.left,
             right: cand.right,
             top: cand.top,
             bottom: cand.bottom,
           });
+          if (cand.targetId) {
+            nextDomHits.push({
+              targetId: cand.targetId,
+              left: cand.left - 4,
+              right: cand.right + 4,
+              top: cand.top - 2,
+              bottom: cand.bottom + 2,
+            });
+          }
+        } else if (cand.entry.visible) {
+          cand.entry.el.style.visibility = 'hidden';
+          cand.entry.visible = false;
         }
       }
+
+      for (const [id, entry] of domLabelPool.entries()) {
+        if (entry.lastSeenFrame !== domLabelFrame) {
+          if (entry.visible) {
+            entry.el.style.visibility = 'hidden';
+            entry.visible = false;
+          }
+          if (domLabelFrame - entry.lastSeenFrame > 60) {
+            entry.el.remove();
+            domLabelPool.delete(id);
+          }
+        }
+      }
+      visibleDomLabelHitsRef.current = nextDomHits;
     });
 
     // postRender: Progressive MRO CTX fade, atmospheric limb scale, compass heading, camera scale, and cursor telemetry
@@ -5217,18 +5554,21 @@ export const MarsGlobe = forwardRef<MarsGlobeHandle, MarsGlobeProps>(function Ma
         viewer.scene.globe.maximumScreenSpaceError = targetSSE;
       }
 
-      const ctxOpacity = getCtxFadeAlpha(camClearanceM);
+      const closeHiriseT = getCloseHiriseMatchProgress(camClearanceM);
+      const ctxOpacity = getCtxFadeAlpha(camClearanceM, closeHiriseT);
       const hiriseOpacity = getHiriseFadeAlpha(camClearanceM);
-      // Progressively warm and deepen the surface ferric-oxide red tint as we descend from 500 km.
+      // Progressively warm surface into sandy clay-terracotta (#A17A62) & harmonize NASA Viking/CTX with HiRISE.
       const surfaceRedT = getSurfaceRedTintProgress(camClearanceM);
-      const redTintOpacity = SURFACE_RED_TINT_MAX_ALPHA * surfaceRedT;
+      const midTintAlpha = lerp(SURFACE_RED_TINT_FAR_ALPHA, SURFACE_RED_TINT_MAX_ALPHA, surfaceRedT);
+      const redTintOpacity = lerp(midTintAlpha, SURFACE_RED_TINT_CLOSE_ALPHA, closeHiriseT);
       if (mapStyleRef.current === 'optical' || mapStyleRef.current === 'radiation') {
         applyOpticalColorForAltitude(
           vikingLayerRef.current,
           surfaceRedT,
+          closeHiriseT,
           mapStyleRef.current === 'optical'
         );
-        applyCtxColorForAltitude(ctxLayerRef.current, camClearanceM);
+        applyCtxColorForAltitude(ctxLayerRef.current, camClearanceM, closeHiriseT);
       }
       if (layerTransitionFrameRef.current === null) {
         if (ctxLayerRef.current) {
@@ -5261,22 +5601,13 @@ export const MarsGlobe = forwardRef<MarsGlobeHandle, MarsGlobeProps>(function Ma
         }
       }
 
-      // Delicate orbital whitish limb fade-in (1,500 km -> 220 km) + smooth logarithmic Martian sky emergence (160 km -> 38 km)
-      const orbitalRimProgress = Cesium.Math.clamp(
-        camClearanceM >= ORBITAL_HORIZON_RIM_START_METERS
-          ? 0.0
-          : camClearanceM <= ORBITAL_HORIZON_RIM_FULL_METERS
-            ? 1.0
-            : Math.log(ORBITAL_HORIZON_RIM_START_METERS / Math.max(1, camClearanceM)) /
-              Math.log(ORBITAL_HORIZON_RIM_START_METERS / ORBITAL_HORIZON_RIM_FULL_METERS),
+      // Horizon whitish haze stays strictly OFF above 2,000 km and increases linearly as camera zooms in
+      const linearHazeProgress = Cesium.Math.clamp(
+        (ORBITAL_HORIZON_RIM_START_METERS - camClearanceM) /
+          (ORBITAL_HORIZON_RIM_START_METERS - ATMOSPHERE_FULL_VISIBLE_METERS),
         0.0,
         1.0
       );
-      const orbitalRimT =
-        orbitalRimProgress *
-        orbitalRimProgress *
-        orbitalRimProgress *
-        (orbitalRimProgress * (orbitalRimProgress * 6.0 - 15.0) + 10.0);
 
       const atmosphereProgress = Cesium.Math.clamp(
         camClearanceM >= ATMOSPHERE_FADE_OUT_METERS
@@ -5314,18 +5645,18 @@ export const MarsGlobe = forwardRef<MarsGlobeHandle, MarsGlobeProps>(function Ma
         dayScale = 0.22 + 0.78 * (tTerm * tTerm * (3.0 - 2.0 * tTerm));
       }
 
-      // Smoothly transition backdrop from black space to dusky rose zenith in lockstep with zenith canopy
+      // Smoothly transition backdrop from black space to less-bright dusky rose zenith in lockstep with zenith canopy
       // eslint-disable-next-line @typescript-eslint/no-explicit-any
       const sceneBg = viewer.scene.backgroundColor as any;
-      const bgGain = (isOpticalMode ? 0.96 : 0.88) * dayScale * zenithFillT;
-      sceneBg.red = 0.55 * bgGain;
-      sceneBg.green = 0.39 * bgGain;
-      sceneBg.blue = 0.36 * bgGain;
+      const bgGain = (isOpticalMode ? 0.72 : 0.65) * dayScale * zenithFillT;
+      sceneBg.red = 0.31 * bgGain;
+      sceneBg.green = 0.22 * bgGain;
+      sceneBg.blue = 0.20 * bgGain;
       sceneBg.alpha = 1.0;
 
       const horizonShell = horizonAtmospherePrimitiveRef.current;
       if (horizonShell) {
-        const orbitalOpacity = isOpticalMode ? orbitalRimT * 0.84 : 0.0;
+        const orbitalOpacity = isOpticalMode ? linearHazeProgress * 0.48 : 0.0;
         const shellOpacity = lerp(orbitalOpacity, 1.0, Math.min(1.0, atmT * 1.15));
         const showShell = shellOpacity > 0.002;
         horizonShell.show = showShell;
@@ -5363,6 +5694,7 @@ export const MarsGlobe = forwardRef<MarsGlobeHandle, MarsGlobeProps>(function Ma
             uniforms.u_atmRiseT = atmT;
             uniforms.u_orbitalMaxElevRad = Math.max(0.04, orbitalMaxElevRad);
             uniforms.u_opacity = shellOpacity;
+            uniforms.u_hazeRegulator = 0.55;
             uniforms.u_shadowEnabled =
               sunShadowEnabledRef.current && isOpticalMode ? 1.0 : 0.0;
             uniforms.u_opticalBoost = isOpticalMode ? 1.0 : 0.0;
@@ -5384,46 +5716,44 @@ export const MarsGlobe = forwardRef<MarsGlobeHandle, MarsGlobeProps>(function Ma
         viewer.scene.fog.enabled = false;
       }
 
-      // Distance & limb-angle horizon haze (Optical only):
-      // 1,500 km -> 160 km: creamy milky-white horizon haze rising toward the limb (ppp.jfif)
-      // 160 km -> 38 km: warms smoothly into sandy-peach Martian surface horizon haze
+      // Distance fog & limb-angle horizon haze (Optical only):
+      // Strictly OFF above 2,000 km, ramping linearly with zoom in below 2,000 km
       const horizonFadeStage = horizonSoftenerStageRef.current;
       if (horizonFadeStage) {
         horizonFadeStage.enabled = true;
-        if (isOpticalMode && (orbitalRimT > 0.002 || atmT > 0.002)) {
-          const orbitalIntensity = orbitalRimT * 0.86;
-          const surfaceIntensity = 0.52;
-          horizonFadeStage.uniforms.u_fadeIntensity = lerp(orbitalIntensity, surfaceIntensity, atmT);
+        if (isOpticalMode && (linearHazeProgress > 0.001 || atmT > 0.001)) {
+          horizonFadeStage.uniforms.u_fadeIntensity = linearHazeProgress * 0.84;
           const hSafe = Math.max(10, camClearanceM);
           horizonFadeStage.uniforms.u_horizonDistM = Math.sqrt(
             2 * MARS_CONSTANTS.EQUATORIAL_RADIUS * hSafe + hSafe * hSafe
           );
-          horizonFadeStage.uniforms.u_hazeStart = lerp(0.36, 0.18, atmT);
+          horizonFadeStage.uniforms.u_hazeStart = lerp(0.32, 0.09, atmT);
           horizonFadeStage.uniforms.u_atmRiseT = atmT;
+          horizonFadeStage.uniforms.u_hazeRegulator = 0.55;
           horizonFadeStage.uniforms.u_shadowEnabled = sunShadowEnabledRef.current ? 1.0 : 0.0;
 
-          const whiteMidR = 0.91;
-          const whiteMidG = 0.88;
-          const whiteMidB = 0.87;
-          const whiteFarR = 0.97;
-          const whiteFarG = 0.96;
-          const whiteFarB = 0.97;
+          const whiteMidR = 0.64;
+          const whiteMidG = 0.64;
+          const whiteMidB = 0.67;
+          const whiteFarR = 0.70;
+          const whiteFarG = 0.71;
+          const whiteFarB = 0.74;
 
-          const horizonGain = 1.02 + atmT * 0.06;
-          const warmMidR = Math.min(0.98, 0.89 * Math.min(1.0, horizonGain * 0.96) * dayScale);
-          const warmMidG = Math.min(0.95, 0.77 * Math.min(1.0, horizonGain * 0.96) * dayScale);
-          const warmMidB = Math.min(0.90, 0.65 * Math.min(1.0, horizonGain * 0.96) * dayScale);
-          const warmFarR = Math.min(0.99, 0.95 * horizonGain * dayScale);
-          const warmFarG = Math.min(0.99, 0.89 * horizonGain * dayScale);
-          const warmFarB = Math.min(0.99, 0.80 * horizonGain * dayScale);
+          const warmMidR = 0.55 * dayScale;
+          const warmMidG = 0.44 * dayScale;
+          const warmMidB = 0.36 * dayScale;
+          const warmFarR = 0.60 * dayScale;
+          const warmFarG = 0.49 * dayScale;
+          const warmFarB = 0.40 * dayScale;
 
-          horizonFadeStage.uniforms.u_midFadeColor.x = lerp(whiteMidR, warmMidR, atmT);
-          horizonFadeStage.uniforms.u_midFadeColor.y = lerp(whiteMidG, warmMidG, atmT);
-          horizonFadeStage.uniforms.u_midFadeColor.z = lerp(whiteMidB, warmMidB, atmT);
+          const warmBlend = atmT * 0.82;
+          horizonFadeStage.uniforms.u_midFadeColor.x = lerp(whiteMidR, warmMidR, warmBlend);
+          horizonFadeStage.uniforms.u_midFadeColor.y = lerp(whiteMidG, warmMidG, warmBlend);
+          horizonFadeStage.uniforms.u_midFadeColor.z = lerp(whiteMidB, warmMidB, warmBlend);
 
-          horizonFadeStage.uniforms.u_farFadeColor.x = lerp(whiteFarR, warmFarR, atmT);
-          horizonFadeStage.uniforms.u_farFadeColor.y = lerp(whiteFarG, warmFarG, atmT);
-          horizonFadeStage.uniforms.u_farFadeColor.z = lerp(whiteFarB, warmFarB, atmT);
+          horizonFadeStage.uniforms.u_farFadeColor.x = lerp(whiteFarR, warmFarR, warmBlend);
+          horizonFadeStage.uniforms.u_farFadeColor.y = lerp(whiteFarG, warmFarG, warmBlend);
+          horizonFadeStage.uniforms.u_farFadeColor.z = lerp(whiteFarB, warmFarB, warmBlend);
         } else {
           horizonFadeStage.uniforms.u_fadeIntensity = 0.0;
         }
@@ -5653,6 +5983,11 @@ export const MarsGlobe = forwardRef<MarsGlobeHandle, MarsGlobeProps>(function Ma
         viewer.scene.primitives.remove(horizonAtmospherePrimitiveRef.current);
       }
       horizonAtmospherePrimitiveRef.current = null;
+      for (const entry of domLabelPool.values()) {
+        entry.el.remove();
+      }
+      domLabelPool.clear();
+      visibleDomLabelHitsRef.current = [];
       if (!viewer.isDestroyed()) {
         viewer.destroy();
       }
@@ -5686,13 +6021,14 @@ export const MarsGlobe = forwardRef<MarsGlobeHandle, MarsGlobeProps>(function Ma
       }
     }
 
+    const closeHiriseT = getCloseHiriseMatchProgress(camHeight);
     const layers: Array<{ layer: CesiumImageryLayer | null; targetAlpha: number }> = [];
     if (opticalLayer) {
       const isOpticalBase = mapStyle === 'optical' || mapStyle === 'radiation';
       // Non-optical modes get fixed grading; optical altitude blend runs in the render loop
       if (mapStyle === 'optical') {
         const surfaceRedT = getSurfaceRedTintProgress(camHeight);
-        applyOpticalColorForAltitude(opticalLayer, surfaceRedT, true);
+        applyOpticalColorForAltitude(opticalLayer, surfaceRedT, closeHiriseT, true);
       } else {
         opticalLayer.hue = 0.0;
         opticalLayer.contrast = 1.25;
@@ -5704,7 +6040,8 @@ export const MarsGlobe = forwardRef<MarsGlobeHandle, MarsGlobeProps>(function Ma
     }
     if (ctxLayer || hiriseLayers.length > 0 || redTintLayer) {
       if (ctxLayer) {
-        const ctxOpacity = getCtxFadeAlpha(camHeight);
+        applyCtxColorForAltitude(ctxLayer, camHeight, closeHiriseT);
+        const ctxOpacity = getCtxFadeAlpha(camHeight, closeHiriseT);
         layers.push({ layer: ctxLayer, targetAlpha: mapStyle === 'optical' ? ctxOpacity : 0.0 });
       }
       const hiriseOpacity = getHiriseFadeAlpha(camHeight);
@@ -5715,7 +6052,12 @@ export const MarsGlobe = forwardRef<MarsGlobeHandle, MarsGlobeProps>(function Ma
         });
       }
       if (redTintLayer) {
-        const redOpacity = SURFACE_RED_TINT_MAX_ALPHA * getSurfaceRedTintProgress(camHeight);
+        const midTintAlpha = lerp(
+          SURFACE_RED_TINT_FAR_ALPHA,
+          SURFACE_RED_TINT_MAX_ALPHA,
+          getSurfaceRedTintProgress(camHeight)
+        );
+        const redOpacity = lerp(midTintAlpha, SURFACE_RED_TINT_CLOSE_ALPHA, closeHiriseT);
         layers.push({ layer: redTintLayer, targetAlpha: mapStyle === 'optical' ? redOpacity : 0.0 });
       }
     }
@@ -5955,6 +6297,7 @@ export const MarsGlobe = forwardRef<MarsGlobeHandle, MarsGlobeProps>(function Ma
             disableDepthTestDistance: Number.POSITIVE_INFINITY,
           },
           label: {
+            show: false,
             text: getTargetPinLabel(
               pinTarget,
               weatherEnabled,
@@ -6124,6 +6467,11 @@ export const MarsGlobe = forwardRef<MarsGlobeHandle, MarsGlobeProps>(function Ma
         className="w-full h-full"
         aria-label="Interactive 3D Mars Globe"
       />
+      <div
+        ref={labelOverlayRef}
+        className="pointer-events-none absolute inset-0 z-[5] overflow-hidden select-none"
+        aria-hidden="true"
+      />
 
       {!isReady && !webglError && (
         <div className="absolute inset-0 flex flex-col items-center justify-center bg-black z-[100]">
@@ -6134,6 +6482,11 @@ export const MarsGlobe = forwardRef<MarsGlobeHandle, MarsGlobeProps>(function Ma
               className="absolute inset-0 w-full h-full object-cover object-center"
             />
             <div className="relative z-10 flex flex-col items-center justify-center gap-4">
+              <img
+                src="/assets/aistudio/1123-Photoroom_ef752b24.png"
+                alt="ILoveMars Logo"
+                className="h-16 w-16 sm:h-20 sm:w-20 rounded-full object-contain drop-shadow-[0_6px_24px_rgba(0,0,0,0.85)]"
+              />
               <p className="font-display text-lg sm:text-xl font-semibold tracking-wide text-white drop-shadow-sm">
                 ILoveMars
               </p>
@@ -6144,8 +6497,8 @@ export const MarsGlobe = forwardRef<MarsGlobeHandle, MarsGlobeProps>(function Ma
       )}
 
       {webglError && (
-        <div className="absolute inset-0 flex items-center justify-center bg-black/95 p-6 z-40">
-          <div className="max-w-md rounded-2xl border border-rose-500/30 bg-[#0B0F17] p-6 text-center">
+        <div className="absolute inset-0 flex items-center justify-center bg-black/75 backdrop-blur-sm p-6 z-40">
+          <div className="max-w-md rounded-2xl border border-rose-500/35 bg-[#0B0F17]/60 backdrop-blur-xl p-6 text-center shadow-[0_20px_50px_rgba(0,0,0,0.5),inset_0_1px_0_rgba(255,255,255,0.12)]">
             <h2 className="font-display text-base font-semibold text-rose-400">
               3D Globe Unavailable
             </h2>

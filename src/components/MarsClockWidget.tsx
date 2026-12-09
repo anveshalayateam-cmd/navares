@@ -52,7 +52,7 @@ export function MarsClockWidget() {
     <div
       aria-label={`Earth UTC ${formatEarthUtc(now)}; Mars Coordinated Time ${marsClock.time}, sol ${marsClock.sol}`}
       title="Earth UTC and Mars Coordinated Time (NASA Mars24 convention)"
-      className="mr-1.5 flex min-w-[116px] flex-col gap-0.5 rounded-xl border border-white/15 bg-[#0B0F17]/82 px-2 py-1 text-[9px] leading-tight text-slate-200 shadow-2xl backdrop-blur-md sm:mr-2 sm:min-w-[160px] sm:px-2.5 sm:py-1.5 sm:text-[10px]"
+      className="mr-1.5 flex min-w-[116px] flex-col gap-0.5 rounded-xl border border-white/20 bg-[#0B0F17]/50 px-2 py-1 text-[9px] leading-tight text-slate-200 shadow-2xl backdrop-blur-xl sm:mr-2 sm:min-w-[160px] sm:px-2.5 sm:py-1.5 sm:text-[10px]"
     >
       <div className="flex items-center justify-between gap-1.5 sm:gap-2">
         <span className="font-semibold tracking-wide text-slate-400">

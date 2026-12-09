@@ -68,7 +68,7 @@ export function MeasureToolOverlay({
         {/* Instruction Banner */}
         <div
           role="status"
-          className="pointer-events-auto flex shrink-0 flex-wrap items-center justify-between gap-2 rounded-2xl border border-cyan-400/35 bg-[#0B0F17]/90 px-3 py-1.5 sm:px-3.5 sm:py-2 backdrop-blur-md shadow-2xl"
+          className="pointer-events-auto flex shrink-0 flex-wrap items-center justify-between gap-2 rounded-2xl border border-cyan-400/35 bg-[#0B0F17]/54 px-3 py-1.5 sm:px-3.5 sm:py-2 backdrop-blur-xl shadow-[0_14px_36px_rgba(0,0,0,0.42),inset_0_1px_0_rgba(255,255,255,0.1)]"
         >
           <div className="flex min-w-0 flex-1 items-center gap-2">
             <Ruler className="h-3.5 w-3.5 shrink-0 text-cyan-300" aria-hidden="true" />
@@ -94,7 +94,7 @@ export function MeasureToolOverlay({
         {result && traverse && (
           <aside
             aria-label="Geodesic distance measurement summary"
-            className={`pointer-events-auto flex flex-col overflow-hidden rounded-2xl border border-cyan-400/30 bg-[#0B0F17]/90 backdrop-blur-md shadow-2xl ${
+            className={`pointer-events-auto flex flex-col overflow-hidden rounded-2xl border border-cyan-400/35 bg-[#0B0F17]/56 backdrop-blur-xl shadow-[0_20px_50px_rgba(0,0,0,0.45),inset_0_1px_0_rgba(255,255,255,0.12)] ${
               collapsed ? 'shrink-0' : 'min-h-0 flex-1'
             }`}
           >
@@ -188,7 +188,7 @@ export function MeasureToolOverlay({
             left: `${Math.min(typeof window !== 'undefined' ? window.innerWidth - 110 : livePreview.x + 14, livePreview.x + 14)}px`,
             top: `${Math.max(12, livePreview.y - 34)}px`,
           }}
-          className="pointer-events-none fixed z-30 rounded-full border border-cyan-400/50 bg-[#0B0F17]/90 px-3 py-1 font-mono-tabular text-xs font-semibold text-cyan-200 shadow-xl backdrop-blur-md whitespace-nowrap"
+          className="pointer-events-none fixed z-30 rounded-full border border-cyan-400/50 bg-[#0B0F17]/58 px-3 py-1 font-mono-tabular text-xs font-semibold text-cyan-200 shadow-[0_10px_28px_rgba(0,0,0,0.45),inset_0_1px_0_rgba(255,255,255,0.14)] backdrop-blur-xl whitespace-nowrap"
         >
           {formatDistance(livePreview.distanceMeters)}
         </div>

@@ -27,7 +27,7 @@ export function LeftMarginControls({
         className={`group flex h-9 md:h-10 items-center justify-center rounded-2xl border px-2.5 md:px-3 text-xs font-medium backdrop-blur-md shadow-2xl transition-all duration-200 cursor-pointer whitespace-nowrap hover:px-3.5 focus-visible:px-3.5 ${
           showSatellites
             ? 'border-cyan-400/60 bg-cyan-500/20 text-cyan-100 hover:bg-cyan-500/30'
-            : 'border-white/15 bg-[#0B0F17]/82 text-slate-200 hover:bg-white/10 hover:text-white'
+            : 'border-white/20 bg-[#0B0F17]/50 text-slate-200 hover:bg-white/12 hover:text-white'
         }`}
       >
         <Satellite
@@ -48,7 +48,7 @@ export function LeftMarginControls({
         className={`group flex h-9 md:h-10 items-center justify-center rounded-2xl border px-2.5 md:px-3 text-xs font-medium backdrop-blur-md shadow-2xl transition-all duration-200 cursor-pointer whitespace-nowrap hover:px-3.5 focus-visible:px-3.5 ${
           showRovers
             ? 'border-orange-400/60 bg-orange-500/20 text-orange-100 hover:bg-orange-500/30'
-            : 'border-white/15 bg-[#0B0F17]/82 text-slate-200 hover:bg-white/10 hover:text-white'
+            : 'border-white/20 bg-[#0B0F17]/50 text-slate-200 hover:bg-white/12 hover:text-white'
         }`}
       >
         <Bot

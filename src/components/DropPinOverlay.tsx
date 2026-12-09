@@ -69,7 +69,7 @@ export function DropPinOverlay({
       {dropPinMode && !pendingPoint && (
         <div
           role="status"
-          className="pointer-events-auto fixed top-[60px] sm:top-[68px] left-2.5 right-2.5 sm:right-auto sm:left-4 z-20 flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-sky-400/35 bg-[#0B0F17]/90 px-3 py-1.5 sm:px-3.5 sm:py-2 backdrop-blur-md shadow-2xl sm:max-w-[min(26rem,calc(100vw-2rem))]"
+          className="pointer-events-auto fixed top-[60px] sm:top-[68px] left-2.5 right-2.5 sm:right-auto sm:left-4 z-20 flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-sky-400/35 bg-[#0B0F17]/54 px-3 py-1.5 sm:px-3.5 sm:py-2 backdrop-blur-xl shadow-[0_14px_36px_rgba(0,0,0,0.42),inset_0_1px_0_rgba(255,255,255,0.1)] sm:max-w-[min(26rem,calc(100vw-2rem))]"
         >
           <div className="flex min-w-0 flex-1 items-center gap-2">
             <MapPin className="h-3.5 w-3.5 shrink-0 text-sky-300" aria-hidden="true" />
@@ -95,12 +95,12 @@ export function DropPinOverlay({
           aria-labelledby="drop-pin-dialog-title"
           onClick={onCancelPending}
           onPointerDown={(e) => e.stopPropagation()}
-          className="pointer-events-auto fixed inset-0 z-50 flex items-center justify-center bg-black/65 p-3 sm:p-4 backdrop-blur-sm"
+          className="pointer-events-auto fixed inset-0 z-50 flex items-center justify-center bg-black/45 p-3 sm:p-4 backdrop-blur-sm"
         >
           <form
             onSubmit={handleSubmit}
             onClick={(e) => e.stopPropagation()}
-            className="flex max-h-[calc(100dvh-1.5rem)] w-full max-w-md flex-col overflow-hidden rounded-2xl border border-sky-400/35 bg-[#0B0F17]/95 p-4 sm:p-5 text-slate-100 shadow-2xl backdrop-blur-xl"
+            className="flex max-h-[calc(100dvh-1.5rem)] w-full max-w-md flex-col overflow-hidden rounded-2xl border border-sky-400/35 bg-[#0B0F17]/60 p-4 sm:p-5 text-slate-100 shadow-[0_24px_64px_rgba(0,0,0,0.55),inset_0_1px_0_rgba(255,255,255,0.14)] backdrop-blur-xl"
           >
             <div className="flex shrink-0 items-start justify-between gap-3 border-b border-white/10 pb-3">
               <div className="flex items-center gap-2.5 min-w-0">
@@ -156,7 +156,7 @@ export function DropPinOverlay({
                 />
               </div>
 
-              <dl className="grid grid-cols-2 gap-2 rounded-xl border border-white/10 bg-white/[0.03] p-3 text-[11px]">
+              <dl className="grid grid-cols-2 gap-2 rounded-xl border border-white/15 bg-white/[0.04] p-3 text-[11px] backdrop-blur-md">
                 <div>
                   <dt className="text-slate-400">Elevation</dt>
                   <dd className="font-mono-tabular font-semibold text-cyan-300">

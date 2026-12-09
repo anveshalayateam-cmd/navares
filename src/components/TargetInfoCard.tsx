@@ -94,7 +94,7 @@ export function TargetInfoCard({
   return (
     <aside
       aria-label={`${target.name} knowledge card`}
-      className="pointer-events-auto fixed top-[60px] left-2.5 right-2.5 sm:top-4 sm:left-auto sm:right-4 z-30 flex sm:w-[min(22.25rem,calc(100vw-2rem))] max-h-[calc(100dvh-13.5rem)] md:max-h-[calc(100dvh-8.5rem)] flex-col rounded-2xl border border-white/14 bg-[#0B0F17]/88 backdrop-blur-md shadow-2xl overflow-hidden"
+      className="pointer-events-auto fixed top-[60px] left-2.5 right-2.5 sm:top-4 sm:left-auto sm:right-4 z-30 flex sm:w-[min(22.25rem,calc(100vw-2rem))] max-h-[calc(100dvh-13.5rem)] md:max-h-[calc(100dvh-8.5rem)] flex-col rounded-2xl border border-white/20 bg-[#0B0F17]/55 backdrop-blur-xl shadow-[0_20px_50px_rgba(0,0,0,0.45),inset_0_1px_0_rgba(255,255,255,0.12)] overflow-hidden"
     >
       {/* Header */}
       <div
@@ -162,7 +162,7 @@ export function TargetInfoCard({
           {/* Body */}
           <div className="hud-scroll min-h-0 flex-1 overflow-y-auto p-3 sm:p-4 space-y-3 sm:space-y-3.5">
         {/* Official NASA Mission / Terrain Photo with Canvas Fallback */}
-        <div className="relative h-24 sm:h-32 w-full overflow-hidden rounded-xl border border-white/10 bg-black/50">
+        <div className="relative h-24 sm:h-32 w-full overflow-hidden rounded-xl border border-white/15 bg-black/30">
           <img
             src={imgSrc}
             alt={target.photoCaption}
@@ -237,10 +237,10 @@ export function TargetInfoCard({
         {/* Active Rover Live Telemetry / Offline Cache Fallback Banner */}
         {target.category === 'rover' && liveRover && (
           <div
-            className={`rounded-xl border p-2.5 text-[11px] space-y-1 ${
+            className={`rounded-xl border p-2.5 text-[11px] space-y-1 backdrop-blur-md ${
               liveRover.status === 'live'
-                ? 'border-emerald-400/25 bg-emerald-500/[0.07] text-emerald-100'
-                : 'border-amber-400/25 bg-amber-500/[0.07] text-amber-100'
+                ? 'border-emerald-400/30 bg-emerald-500/[0.08] text-emerald-100'
+                : 'border-amber-400/30 bg-amber-500/[0.08] text-amber-100'
             }`}
           >
             <div className="flex items-center justify-between gap-2">
@@ -271,7 +271,7 @@ export function TargetInfoCard({
 
         {/* Live/Calibrated Local Weather Telemetry when Weather Overlay is ON */}
         {weatherEnabled && weatherStation && (
-          <div className="rounded-xl border border-cyan-400/25 bg-cyan-500/[0.06] p-3 space-y-1.5 text-xs">
+          <div className="rounded-xl border border-cyan-400/30 bg-cyan-500/[0.08] p-3 space-y-1.5 text-xs backdrop-blur-md">
             <div className="flex items-center justify-between gap-2">
               <span className="inline-flex items-center gap-1.5 font-semibold text-cyan-300">
                 <CloudSun className="h-3.5 w-3.5" aria-hidden="true" />
@@ -291,7 +291,7 @@ export function TargetInfoCard({
 
         {/* Satellite-only Real-Time UTC Sync & 1x / 100x Orbit Speed Toggle */}
         {target.category === 'satellite' && (
-          <div className="rounded-xl border border-white/10 bg-white/[0.04] px-3 py-2 space-y-2">
+          <div className="rounded-xl border border-white/15 bg-white/[0.05] px-3 py-2 space-y-2 backdrop-blur-md">
             <div className="flex items-center justify-between gap-2 text-[10px] text-cyan-200/90">
               <span className="inline-flex items-center gap-1.5 font-medium">
                 <Satellite className="h-3 w-3 text-cyan-300" aria-hidden="true" />
@@ -310,7 +310,7 @@ export function TargetInfoCard({
               <div
                 role="group"
                 aria-label="Satellite orbit simulation speed"
-                className="flex items-center gap-1 rounded-full bg-black/40 p-0.5 border border-white/10"
+                className="flex items-center gap-1 rounded-full bg-white/[0.06] p-0.5 border border-white/15 backdrop-blur-md"
               >
                 <button
                   type="button"
@@ -343,7 +343,7 @@ export function TargetInfoCard({
           {target.scientificSignificance}
         </p>
 
-        <div className="rounded-xl border border-amber-500/20 bg-amber-500/[0.07] p-3 text-xs leading-relaxed text-amber-100/90">
+        <div className="rounded-xl border border-amber-500/25 bg-amber-500/[0.08] p-3 text-xs leading-relaxed text-amber-100/95 backdrop-blur-md">
           <div className="font-semibold text-amber-300 mb-1">
             Astronaut Survival Note
           </div>
@@ -352,7 +352,7 @@ export function TargetInfoCard({
       </div>
 
           {/* Prominent Zoom to Surface / Inspect Spacecraft Action */}
-          <div className="shrink-0 border-t border-white/10 p-2.5 sm:p-3.5 bg-black/25 flex items-center gap-2">
+          <div className="shrink-0 border-t border-white/12 p-2.5 sm:p-3.5 bg-white/[0.03] backdrop-blur-md flex items-center gap-2">
             <button
               type="button"
               onClick={() => onZoomToSurface(target)}

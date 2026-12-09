@@ -84,7 +84,7 @@ export function SiteAnalysisOverlay({
       {siteAnalysisMode && (
         <div
           role="status"
-          className="pointer-events-auto flex shrink-0 flex-wrap items-center justify-between gap-2 rounded-2xl border border-amber-400/35 bg-[#0B0F17]/90 px-3 py-1.5 sm:px-3.5 sm:py-2 backdrop-blur-md shadow-2xl"
+          className="pointer-events-auto flex shrink-0 flex-wrap items-center justify-between gap-2 rounded-2xl border border-amber-400/35 bg-[#0B0F17]/54 px-3 py-1.5 sm:px-3.5 sm:py-2 backdrop-blur-xl shadow-[0_14px_36px_rgba(0,0,0,0.42),inset_0_1px_0_rgba(255,255,255,0.1)]"
         >
           <div className="flex min-w-0 flex-1 items-center gap-2">
             <Pencil className="h-3.5 w-3.5 shrink-0 text-amber-300" aria-hidden="true" />
@@ -114,7 +114,7 @@ export function SiteAnalysisOverlay({
       {result && (
         <aside
           aria-label="Martian site habitability analysis"
-          className={`pointer-events-auto flex flex-col overflow-hidden rounded-2xl border border-amber-400/30 bg-[#0B0F17]/90 backdrop-blur-md shadow-2xl ${
+          className={`pointer-events-auto flex flex-col overflow-hidden rounded-2xl border border-amber-400/35 bg-[#0B0F17]/56 backdrop-blur-xl shadow-[0_20px_50px_rgba(0,0,0,0.45),inset_0_1px_0_rgba(255,255,255,0.12)] ${
             collapsed ? 'shrink-0' : 'min-h-0 flex-1'
           }`}
         >
@@ -187,7 +187,7 @@ export function SiteAnalysisOverlay({
             /* Scrollable Body */
             <div className="hud-scroll min-h-0 flex-1 overflow-y-auto px-3.5 py-3 sm:px-4 sm:py-3.5 space-y-3 sm:space-y-3.5 text-xs">
             {/* Habitability Condition Hero Score */}
-            <div className="rounded-xl border border-white/10 bg-white/[0.03] p-3">
+            <div className="rounded-xl border border-white/15 bg-white/[0.04] p-3 backdrop-blur-md">
               <div className="flex items-center justify-between gap-3">
                 <div>
                   <div className="text-[10px] font-medium uppercase tracking-wider text-slate-400">
@@ -246,7 +246,7 @@ export function SiteAnalysisOverlay({
             {/* 4 Empirical Environmental Readouts */}
             <div className="grid grid-cols-1 gap-2">
               {/* Water Availability (NASA Odyssey) */}
-              <div className="rounded-xl border border-sky-400/25 bg-sky-500/[0.06] p-2.5 space-y-1">
+              <div className="rounded-xl border border-sky-400/30 bg-sky-500/[0.08] p-2.5 space-y-1 backdrop-blur-md">
                 <div className="flex items-center justify-between gap-2">
                   <span className="inline-flex items-center gap-1.5 font-semibold text-sky-300">
                     <Droplets className="h-3.5 w-3.5" aria-hidden="true" />
@@ -275,7 +275,7 @@ export function SiteAnalysisOverlay({
               </div>
 
               {/* Radiation Data */}
-              <div className="rounded-xl border border-emerald-400/25 bg-emerald-500/[0.06] p-2.5 space-y-1">
+              <div className="rounded-xl border border-emerald-400/30 bg-emerald-500/[0.08] p-2.5 space-y-1 backdrop-blur-md">
                 <div className="flex items-center justify-between gap-2">
                   <span className="inline-flex items-center gap-1.5 font-semibold text-emerald-300">
                     <Radiation className="h-3.5 w-3.5" aria-hidden="true" />
@@ -297,7 +297,7 @@ export function SiteAnalysisOverlay({
               </div>
 
               {/* Temperature Data */}
-              <div className="rounded-xl border border-amber-400/25 bg-amber-500/[0.06] p-2.5 space-y-1">
+              <div className="rounded-xl border border-amber-400/30 bg-amber-500/[0.08] p-2.5 space-y-1 backdrop-blur-md">
                 <div className="flex items-center justify-between gap-2">
                   <span className="inline-flex items-center gap-1.5 font-semibold text-amber-300">
                     <Thermometer className="h-3.5 w-3.5" aria-hidden="true" />
@@ -320,7 +320,7 @@ export function SiteAnalysisOverlay({
               </div>
 
               {/* Elevation Data */}
-              <div className="rounded-xl border border-white/12 bg-white/[0.04] p-2.5 space-y-1">
+              <div className="rounded-xl border border-white/15 bg-white/[0.05] p-2.5 space-y-1 backdrop-blur-md">
                 <div className="flex items-center justify-between gap-2">
                   <span className="inline-flex items-center gap-1.5 font-semibold text-cyan-300">
                     <Mountain className="h-3.5 w-3.5" aria-hidden="true" />

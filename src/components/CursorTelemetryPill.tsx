@@ -58,7 +58,7 @@ export function CursorTelemetryPill({ telemetry, cameraTelemetry }: CursorTeleme
   return (
     <footer
       aria-label="Mars map scale, camera altitude, and cursor coordinates"
-      className="pointer-events-none fixed inset-x-0 bottom-0 z-30 flex h-8 sm:h-9 items-center justify-between gap-1.5 sm:gap-2 border-t border-white/10 bg-[#080c13]/90 px-2.5 text-[9px] text-slate-300 shadow-[0_-8px_24px_rgba(0,0,0,.22)] backdrop-blur-xl sm:px-4 sm:text-[10px]"
+      className="pointer-events-none fixed inset-x-0 bottom-0 z-30 flex h-8 sm:h-9 items-center justify-between gap-1.5 sm:gap-2 border-t border-white/15 bg-[#080c13]/52 px-2.5 text-[9px] text-slate-200 shadow-[0_-8px_24px_rgba(0,0,0,.22)] backdrop-blur-xl sm:px-4 sm:text-[10px]"
     >
       <div className="flex min-w-0 shrink-0 items-center gap-1.5 sm:gap-2.5">
         <span className="hidden font-mono-tabular text-slate-500 sm:inline">MARS</span>

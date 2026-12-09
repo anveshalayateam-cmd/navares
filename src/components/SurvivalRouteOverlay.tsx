@@ -49,7 +49,7 @@ export function SurvivalRouteOverlay({
       {routeMode && (
         <div
           role="status"
-          className="pointer-events-auto flex shrink-0 flex-wrap items-center justify-between gap-2 rounded-2xl border border-emerald-400/35 bg-[#0B0F17]/90 px-3 py-1.5 sm:px-3.5 sm:py-2 backdrop-blur-md shadow-2xl"
+          className="pointer-events-auto flex shrink-0 flex-wrap items-center justify-between gap-2 rounded-2xl border border-emerald-400/35 bg-[#0B0F17]/54 px-3 py-1.5 sm:px-3.5 sm:py-2 backdrop-blur-xl shadow-[0_14px_36px_rgba(0,0,0,0.42),inset_0_1px_0_rgba(255,255,255,0.1)]"
         >
           <div className="flex min-w-0 flex-1 items-center gap-2">
             <Route className="h-3.5 w-3.5 shrink-0 text-emerald-300" aria-hidden="true" />
@@ -76,7 +76,7 @@ export function SurvivalRouteOverlay({
       {routeResult && (
         <aside
           aria-label="Optimal Survival Route Telemetry"
-          className={`pointer-events-auto flex flex-col overflow-hidden rounded-2xl border border-emerald-400/30 bg-[#0B0F17]/90 backdrop-blur-md shadow-2xl ${
+          className={`pointer-events-auto flex flex-col overflow-hidden rounded-2xl border border-emerald-400/35 bg-[#0B0F17]/56 backdrop-blur-xl shadow-[0_20px_50px_rgba(0,0,0,0.45),inset_0_1px_0_rgba(255,255,255,0.12)] ${
             collapsed ? 'shrink-0' : 'min-h-0 flex-1'
           }`}
         >
@@ -210,7 +210,7 @@ export function SurvivalRouteOverlay({
               </div>
 
               {routeResult.roverEncounters.length === 0 ? (
-                <p className="rounded-xl border border-white/10 bg-white/[0.03] px-3 py-2 text-[11px] text-slate-400">
+                <p className="rounded-xl border border-white/15 bg-white/[0.04] px-3 py-2 text-[11px] text-slate-300 backdrop-blur-md">
                   No rovers within corridor detour range — rely on overhead orbiter relay.
                 </p>
               ) : (
@@ -218,7 +218,7 @@ export function SurvivalRouteOverlay({
                   {routeResult.roverEncounters.map((enc) => (
                     <li
                       key={enc.target.id}
-                      className="rounded-xl border border-orange-400/25 bg-orange-500/[0.07] px-3 py-2 space-y-0.5"
+                      className="rounded-xl border border-orange-400/30 bg-orange-500/[0.08] px-3 py-2 space-y-0.5 backdrop-blur-md"
                     >
                       <div className="flex items-baseline justify-between gap-2">
                         <span className="font-semibold text-slate-100 truncate">
@@ -259,7 +259,7 @@ export function SurvivalRouteOverlay({
                   {routeResult.orbiterEncounters.map((sat) => (
                     <li
                       key={sat.target.id}
-                      className="flex items-baseline justify-between gap-2 rounded-lg border border-cyan-400/20 bg-cyan-500/[0.06] px-2.5 py-1.5 text-[11px]"
+                      className="flex items-baseline justify-between gap-2 rounded-lg border border-cyan-400/25 bg-cyan-500/[0.08] px-2.5 py-1.5 text-[11px] backdrop-blur-md"
                     >
                       <span className="font-medium text-slate-100 truncate">
                         {sat.target.shortName} ({sat.target.orbit?.inclinationDeg}° inc)
