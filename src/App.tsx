@@ -83,6 +83,7 @@ export default function App() {
   const [telemetryMode, setTelemetryMode] = useState<TelemetryMode>('realtime');
   const [headingRad, setHeadingRad] = useState<number>(0);
   const [cameraTelemetry, setCameraTelemetry] = useState<CameraTelemetry | null>(null);
+  const [renderProgress, setRenderProgress] = useState<number | null>(null);
   const [sunShadowEnabled, setSunShadowEnabled] = useState<boolean>(true);
   const [gridEnabled, setGridEnabled] = useState<boolean>(false);
   const [showSatellites, setShowSatellites] = useState<boolean>(false);
@@ -439,6 +440,7 @@ export default function App() {
         onSiteDrawLivePreviewChange={setSiteLivePreview}
         onSitePolygonComplete={setSitePolygon}
         onGlobeReady={setGlobeReady}
+        onRenderProgressChange={setRenderProgress}
       />
 
       {/* Hide all chrome until the globe finishes loading */}
@@ -519,7 +521,11 @@ export default function App() {
       />
 
       {/* Bottom-Left Real-Time Cursor Surface Coordinates & Elevation Telemetry Pill */}
-      <CursorTelemetryPill telemetry={cursorTelemetry} cameraTelemetry={cameraTelemetry} />
+      <CursorTelemetryPill
+        telemetry={cursorTelemetry}
+        cameraTelemetry={cameraTelemetry}
+        renderProgress={renderProgress}
+      />
 
       {/* Control 2: Bottom-Center Google Earth-Style Map Style Switcher, Weather & Analyse Site */}
       <MapStyleBar

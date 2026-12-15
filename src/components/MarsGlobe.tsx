@@ -39,6 +39,10 @@ import {
   sampleElevationAt,
 } from '../utils/molaMegdr';
 import { createMarsProceduralImageryProvider } from '../utils/marsTiledProviders';
+import {
+  substituteVikingColorOnTile,
+  warmVikingGlobalColorAtlas,
+} from '../utils/vikingColorSampler';
 import { CameraTelemetry, CursorTelemetry } from './CursorTelemetryPill';
 import { DroppedPinCandidate } from './DropPinOverlay';
 import { MapStyleMode } from './MapStyleBar';
@@ -102,6 +106,7 @@ interface MarsGlobeProps {
   onSiteDrawLivePreviewChange: (preview: LiveSiteDrawPreview | null) => void;
   onSitePolygonComplete: (vertices: SitePolygonVertex[]) => void;
   onGlobeReady?: (ready: boolean) => void;
+  onRenderProgressChange?: (progressPct: number | null) => void;
 }
 
 const PRIMARY_GLOBAL_LANDMARK_IDS = new Set([
@@ -164,7 +169,8 @@ const CESIUM_CDN_RELEASE_BASE =
   'https://cesium.com/downloads/cesiumjs/releases/1.124/Build/Cesium/';
 const TYCHO_STARFIELD_SKYBOX_BASE = `${CESIUM_CDN_RELEASE_BASE}Assets/Textures/SkyBox/tycho2t3_80_`;
 
-const MIN_CAMERA_HEIGHT_METERS = 10;
+const MIN_CAMERA_HEIGHT_METERS = 1000;
+const COLOR_SUBSTITUTION_MAX_ALTITUDE_METERS = 400_000;
 // Closer global framing to match the default Mars overview shown in the app reference.
 const DEFAULT_CAMERA_HEIGHT_METERS = 20_000_000;
 const MAX_CAMERA_HEIGHT_METERS = 23_000_000;
@@ -193,12 +199,13 @@ const isMobileOrTouchDevice = (): boolean => {
   return coarsePointer || touchCapable;
 };
 
-const CTX_BASE_MAX_ALPHA = 0.34;
-const CTX_CLOSE_MAX_ALPHA = 0.56;
-const CTX_FADE_START_METERS = 900_000;
-const CTX_FULL_ALPHA_METERS = 40_000;
+const CTX_BASE_MAX_ALPHA = 0.92;
+const CTX_CLOSE_MAX_ALPHA = 0.96;
+const CTX_FADE_START_METERS = COLOR_SUBSTITUTION_MAX_ALTITUDE_METERS;
+const CTX_FULL_ALPHA_METERS = 35_000;
 
 function getCtxFadeAlpha(cameraHeightMeters: number, closeHiriseT = 0): number {
+  if (cameraHeightMeters >= COLOR_SUBSTITUTION_MAX_ALTITUDE_METERS) return 0;
   const progress = Math.max(
     0,
     Math.min(
@@ -207,17 +214,17 @@ function getCtxFadeAlpha(cameraHeightMeters: number, closeHiriseT = 0): number {
         (CTX_FADE_START_METERS - CTX_FULL_ALPHA_METERS)
     )
   );
-  // Smooth S-curve fade for zero pop-in during fast zoom; ramps CTX up at close zoom to match HiRISE
+  // Smooth S-curve fade for zero pop-in during fast zoom; carries exact Viking colors smoothly to surface
   const smooth = progress * progress * (3 - 2 * progress);
   const maxAlpha = CTX_BASE_MAX_ALPHA + (CTX_CLOSE_MAX_ALPHA - CTX_BASE_MAX_ALPHA) * closeHiriseT;
   return maxAlpha * smooth;
 }
 
 // Selective close-range MRO HiRISE (~0.25 m/px) mosaics from NASA Mars Trek.
-// Bounded strictly to each mission site's WMTS footprint so outside areas stay 100% untouched.
-const HIRISE_MAX_ALPHA = 0.74;
-const HIRISE_FADE_START_METERS = 90_000;
-const HIRISE_FULL_ALPHA_METERS = 8_000;
+// Bounded strictly to each mission site's WMTS footprint and colorized dynamically from Viking.
+const HIRISE_MAX_ALPHA = 0.96;
+const HIRISE_FADE_START_METERS = 140_000;
+const HIRISE_FULL_ALPHA_METERS = 6_000;
 
 interface HiriseSiteLayerConfig {
   id: string;
@@ -284,7 +291,12 @@ const HIRISE_SELECTIVE_SITES: HiriseSiteLayerConfig[] = [
 ];
 
 function getHiriseFadeAlpha(cameraHeightMeters: number): number {
-  if (cameraHeightMeters >= HIRISE_FADE_START_METERS) return 0;
+  if (
+    cameraHeightMeters >= COLOR_SUBSTITUTION_MAX_ALTITUDE_METERS ||
+    cameraHeightMeters >= HIRISE_FADE_START_METERS
+  ) {
+    return 0;
+  }
   if (cameraHeightMeters <= HIRISE_FULL_ALPHA_METERS) return HIRISE_MAX_ALPHA;
   const progress =
     (HIRISE_FADE_START_METERS - cameraHeightMeters) /
@@ -313,70 +325,29 @@ function getCloudFadeAlpha(cameraHeightMeters: number): number {
   return CLOUDS_MAX_ALPHA * smooth;
 }
 
-// Optical color calibrated to warm dusty clay-terracotta regolith (#A17A62 / Hue ~23deg)
-// while keeping NASA Viking, CTX, and HiRISE matched across orbital, mid, and close altitudes.
-const COLOR_BLEND_FAR_METERS = 12_000_000;
-const COLOR_BLEND_NEAR_METERS = 400_000;
+// Retain authentic original NASA Viking color across every altitude without spontaneous hue/tint shifts.
+// High-resolution CTX (5m) and HiRISE (25cm) tiles substitute Viking's exact local RGB color per coordinate.
 const SURFACE_RED_TINT_START_METERS = 500_000;
 const SURFACE_RED_TINT_FULL_METERS = 1_500;
-const SURFACE_RED_TINT_FAR_ALPHA = 0.16;
-const SURFACE_RED_TINT_MAX_ALPHA = 0.28;
-const SURFACE_RED_TINT_CLOSE_ALPHA = 0.40;
+const SURFACE_RED_TINT_MAX_ALPHA = 0.0;
+const SURFACE_RED_TINT_CLOSE_ALPHA = 0.0;
 const HIRISE_COLOR_MATCH_START_METERS = 160_000;
 const HIRISE_COLOR_MATCH_FULL_METERS = 12_000;
 
 const OPTICAL_COLOR_FAR = {
-  hue: 0.12,
-  contrast: 1.08,
-  brightness: 1.12,
-  saturation: 1.06,
-  gamma: 1.02,
-};
-const OPTICAL_COLOR_MID = {
-  hue: 0.11,
-  contrast: 1.18,
-  brightness: 1.20,
-  saturation: 0.92,
-  gamma: 1.00,
-};
-const OPTICAL_COLOR_CLOSE_HIRISE = {
-  hue: 0.11,
-  contrast: 1.24,
-  brightness: 1.32,
-  saturation: 0.38,
-  gamma: 1.06,
+  hue: 0.0,
+  contrast: 1.04,
+  brightness: 1.0,
+  saturation: 1.02,
+  gamma: 0.98,
 };
 const CTX_COLOR_FAR = {
   hue: 0.0,
-  contrast: 1.2,
-  brightness: 1.02,
-  saturation: 1.0,
-  gamma: 0.92,
-};
-const CTX_COLOR_NEAR = {
-  hue: 0.0,
-  contrast: 1.24,
-  brightness: 1.06,
-  saturation: 1.0,
-  gamma: 0.96,
-};
-const CTX_COLOR_CLOSE_HIRISE = {
-  hue: 0.0,
-  contrast: 1.24,
-  brightness: 1.12,
-  saturation: 1.0,
+  contrast: 1.04,
+  brightness: 1.0,
+  saturation: 1.02,
   gamma: 0.98,
 };
-
-function getAltitudeColorBlend(cameraHeightMeters: number): number {
-  // 0 = far (original), 1 = near (image-matched sandy)
-  if (cameraHeightMeters >= COLOR_BLEND_FAR_METERS) return 0;
-  if (cameraHeightMeters <= COLOR_BLEND_NEAR_METERS) return 1;
-  const progress =
-    (COLOR_BLEND_FAR_METERS - cameraHeightMeters) /
-    (COLOR_BLEND_FAR_METERS - COLOR_BLEND_NEAR_METERS);
-  return progress * progress * (3 - 2 * progress);
-}
 
 function getSurfaceRedTintProgress(clearanceMeters: number): number {
   if (clearanceMeters >= SURFACE_RED_TINT_START_METERS) return 0;
@@ -403,8 +374,8 @@ function lerp(a: number, b: number, t: number): number {
 function applyOpticalColorForAltitude(
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   layer: any,
-  surfaceRedT: number,
-  closeHiriseT: number,
+  _surfaceRedT: number,
+  _closeHiriseT: number,
   isOpticalMode: boolean
 ): void {
   if (!layer) return;
@@ -416,38 +387,25 @@ function applyOpticalColorForAltitude(
     layer.gamma = 0.9;
     return;
   }
-  const midHue = lerp(OPTICAL_COLOR_FAR.hue, OPTICAL_COLOR_MID.hue, surfaceRedT);
-  const midSat = lerp(OPTICAL_COLOR_FAR.saturation, OPTICAL_COLOR_MID.saturation, surfaceRedT);
-  const midContrast = lerp(OPTICAL_COLOR_FAR.contrast, OPTICAL_COLOR_MID.contrast, surfaceRedT);
-  const midBrightness = lerp(OPTICAL_COLOR_FAR.brightness, OPTICAL_COLOR_MID.brightness, surfaceRedT);
-  const midGamma = lerp(OPTICAL_COLOR_FAR.gamma, OPTICAL_COLOR_MID.gamma, surfaceRedT);
-
-  layer.hue = lerp(midHue, OPTICAL_COLOR_CLOSE_HIRISE.hue, closeHiriseT);
-  layer.saturation = lerp(midSat, OPTICAL_COLOR_CLOSE_HIRISE.saturation, closeHiriseT);
-  layer.contrast = lerp(midContrast, OPTICAL_COLOR_CLOSE_HIRISE.contrast, closeHiriseT);
-  layer.brightness = lerp(midBrightness, OPTICAL_COLOR_CLOSE_HIRISE.brightness, closeHiriseT);
-  layer.gamma = lerp(midGamma, OPTICAL_COLOR_CLOSE_HIRISE.gamma, closeHiriseT);
+  layer.hue = OPTICAL_COLOR_FAR.hue;
+  layer.saturation = OPTICAL_COLOR_FAR.saturation;
+  layer.contrast = OPTICAL_COLOR_FAR.contrast;
+  layer.brightness = OPTICAL_COLOR_FAR.brightness;
+  layer.gamma = OPTICAL_COLOR_FAR.gamma;
 }
 
 function applyCtxColorForAltitude(
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   layer: any,
-  cameraHeightMeters: number,
-  closeHiriseT = 0
+  _cameraHeightMeters: number,
+  _closeHiriseT = 0
 ): void {
   if (!layer) return;
-  const t = getAltitudeColorBlend(cameraHeightMeters);
-  const midHue = lerp(CTX_COLOR_FAR.hue, CTX_COLOR_NEAR.hue, t);
-  const midContrast = lerp(CTX_COLOR_FAR.contrast, CTX_COLOR_NEAR.contrast, t);
-  const midBrightness = lerp(CTX_COLOR_FAR.brightness, CTX_COLOR_NEAR.brightness, t);
-  const midSaturation = lerp(CTX_COLOR_FAR.saturation, CTX_COLOR_NEAR.saturation, t);
-  const midGamma = lerp(CTX_COLOR_FAR.gamma, CTX_COLOR_NEAR.gamma, t);
-
-  layer.hue = lerp(midHue, CTX_COLOR_CLOSE_HIRISE.hue, closeHiriseT);
-  layer.contrast = lerp(midContrast, CTX_COLOR_CLOSE_HIRISE.contrast, closeHiriseT);
-  layer.brightness = lerp(midBrightness, CTX_COLOR_CLOSE_HIRISE.brightness, closeHiriseT);
-  layer.saturation = lerp(midSaturation, CTX_COLOR_CLOSE_HIRISE.saturation, closeHiriseT);
-  layer.gamma = lerp(midGamma, CTX_COLOR_CLOSE_HIRISE.gamma, closeHiriseT);
+  layer.hue = CTX_COLOR_FAR.hue;
+  layer.contrast = CTX_COLOR_FAR.contrast;
+  layer.brightness = CTX_COLOR_FAR.brightness;
+  layer.saturation = CTX_COLOR_FAR.saturation;
+  layer.gamma = CTX_COLOR_FAR.gamma;
 }
 
 function getTargetPinLabel(
@@ -718,6 +676,7 @@ export const MarsGlobe = forwardRef<MarsGlobeHandle, MarsGlobeProps>(function Ma
     onSiteDrawLivePreviewChange,
     onSitePolygonComplete,
     onGlobeReady,
+    onRenderProgressChange,
   },
   ref
 ) {
@@ -756,6 +715,7 @@ export const MarsGlobe = forwardRef<MarsGlobeHandle, MarsGlobeProps>(function Ma
   const selectedRegionEntityRef = useRef<CesiumEntity | null>(null);
   const selectedRegionSamplesRef = useRef<unknown[]>([]);
   const selectedTargetIdRef = useRef<string | null>(selectedTargetId);
+  const camClearanceMetersRef = useRef<number>(DEFAULT_CAMERA_HEIGHT_METERS);
   const zoomHoldTimerRef = useRef<number | null>(null);
   const zoomHoldRafRef = useRef<number | null>(null);
 
@@ -926,6 +886,8 @@ export const MarsGlobe = forwardRef<MarsGlobeHandle, MarsGlobeProps>(function Ma
   const onSiteDrawingChangeRef = useRef(onSiteDrawingChange);
   const onSiteDrawLivePreviewChangeRef = useRef(onSiteDrawLivePreviewChange);
   const onSitePolygonCompleteRef = useRef(onSitePolygonComplete);
+  const onRenderProgressChangeRef = useRef(onRenderProgressChange);
+  const trackImageryProviderRequestsRef = useRef<((provider: unknown) => void) | null>(null);
 
   const [webglError, setWebglError] = useState<string | null>(null);
   const [isReady, setIsReady] = useState<boolean>(false);
@@ -960,6 +922,7 @@ export const MarsGlobe = forwardRef<MarsGlobeHandle, MarsGlobeProps>(function Ma
   onSiteDrawingChangeRef.current = onSiteDrawingChange;
   onSiteDrawLivePreviewChangeRef.current = onSiteDrawLivePreviewChange;
   onSitePolygonCompleteRef.current = onSitePolygonComplete;
+  onRenderProgressChangeRef.current = onRenderProgressChange;
 
   const getEffectiveEpochMs = () => Date.now() + simBoostMsRef.current;
 
@@ -1095,7 +1058,10 @@ export const MarsGlobe = forwardRef<MarsGlobeHandle, MarsGlobeProps>(function Ma
     }
     const areaInfo = getLocationAreaInfo(target);
     const adaptiveAlt = areaInfo
-      ? Math.max(350, Math.min(2_200_000, Math.round(areaInfo.radiusKm * 1800)))
+      ? Math.max(
+          MIN_CAMERA_HEIGHT_METERS,
+          Math.min(2_200_000, Math.round(areaInfo.radiusKm * 1800))
+        )
       : 15000;
     zoomToLocationInternal(target.latitude, target.longitude, adaptiveAlt);
   };
@@ -1543,6 +1509,64 @@ export const MarsGlobe = forwardRef<MarsGlobeHandle, MarsGlobeProps>(function Ma
     const molaCredit = new Cesium.Credit('NASA PDS · Mars Global Surveyor MOLA MEGDR');
     let pendingTerrainTiles = 0;
     let settledTerrainTiles = 0;
+    let pendingTrackedImages = 0;
+    let bufferBurstReqTotal = 0;
+    let bufferBurstReqDone = 0;
+    let bufferBurstPeakQueue = 0;
+    let bufferIsActive = false;
+    let bufferLastPct = -1;
+    let bufferLastEmitAt = 0;
+    let bufferHideTimerId: number | null = null;
+
+    const cancelBufferHideTimer = () => {
+      if (bufferHideTimerId !== null) {
+        window.clearTimeout(bufferHideTimerId);
+        bufferHideTimerId = null;
+      }
+    };
+
+    const beginBufferRequest = () => {
+      cancelBufferHideTimer();
+      bufferBurstReqTotal += 1;
+    };
+
+    const finishBufferRequest = () => {
+      bufferBurstReqDone = Math.min(bufferBurstReqTotal, bufferBurstReqDone + 1);
+    };
+
+    const trackImageryProviderRequests = (provider: unknown) => {
+      const p = provider as {
+        requestImage?: (
+          col: number,
+          row: number,
+          level: number,
+          request?: unknown
+        ) => Promise<unknown> | undefined;
+      };
+      const rawReq = p.requestImage?.bind(provider);
+      if (!rawReq) return;
+      p.requestImage = (col: number, row: number, level: number, request?: unknown) => {
+        const res = rawReq(col, row, level, request);
+        if (res && typeof res.then === 'function') {
+          pendingTrackedImages += 1;
+          beginBufferRequest();
+          return res.then(
+            (val: unknown) => {
+              pendingTrackedImages = Math.max(0, pendingTrackedImages - 1);
+              finishBufferRequest();
+              return val;
+            },
+            (err: unknown) => {
+              pendingTrackedImages = Math.max(0, pendingTrackedImages - 1);
+              finishBufferRequest();
+              throw err;
+            }
+          );
+        }
+        return res;
+      };
+    };
+    trackImageryProviderRequestsRef.current = trackImageryProviderRequests;
 
     const marsTerrainProvider = {
       tilingScheme: marsTilingScheme,
@@ -1570,6 +1594,7 @@ export const MarsGlobe = forwardRef<MarsGlobeHandle, MarsGlobeProps>(function Ma
       requestTileGeometry(x: number, y: number, level: number) {
         if (level > MOLA_MAX_LEVEL || molaRasterFailed) return undefined;
         pendingTerrainTiles += 1;
+        beginBufferRequest();
         return (async () => {
           try {
             await molaRasterPromise;
@@ -1609,34 +1634,116 @@ export const MarsGlobe = forwardRef<MarsGlobeHandle, MarsGlobeProps>(function Ma
           } finally {
             pendingTerrainTiles = Math.max(0, pendingTerrainTiles - 1);
             settledTerrainTiles += 1;
+            finishBufferRequest();
           }
         })();
       },
     };
 
-    let viewer: CesiumViewer;
-    try {
-      viewer = new Cesium.Viewer(container, {
-        globe: new Cesium.Globe(marsEllipsoid),
-        terrainProvider: marsTerrainProvider,
-        mapProjection: new Cesium.GeographicProjection(marsEllipsoid),
-        baseLayer: false,
-        baseLayerPicker: false,
-        geocoder: false,
-        timeline: false,
-        animation: false,
-        homeButton: false,
-        sceneModePicker: false,
-        navigationHelpButton: false,
-        fullscreenButton: false,
-        infoBox: false,
-        selectionIndicator: false,
-        creditContainer: document.createElement('div'),
-      });
-    } catch (err) {
+    const contextOptionCandidates: Array<{
+      requestWebgl1: boolean;
+      webgl: WebGLContextAttributes;
+    }> = [
+      {
+        requestWebgl1: false,
+        webgl: { alpha: false, stencil: true, powerPreference: 'high-performance' },
+      },
+      {
+        requestWebgl1: false,
+        webgl: {
+          alpha: false,
+          stencil: true,
+          failIfMajorPerformanceCaveat: false,
+          powerPreference: 'high-performance',
+        },
+      },
+      {
+        requestWebgl1: false,
+        webgl: { alpha: false, stencil: true, failIfMajorPerformanceCaveat: false },
+      },
+      {
+        requestWebgl1: false,
+        webgl: { alpha: false, stencil: false, failIfMajorPerformanceCaveat: false },
+      },
+      {
+        requestWebgl1: true,
+        webgl: {
+          alpha: false,
+          stencil: true,
+          failIfMajorPerformanceCaveat: false,
+          powerPreference: 'high-performance',
+        },
+      },
+      {
+        requestWebgl1: true,
+        webgl: { alpha: false, stencil: true, failIfMajorPerformanceCaveat: false },
+      },
+      {
+        requestWebgl1: true,
+        webgl: { alpha: false, stencil: false, failIfMajorPerformanceCaveat: false },
+      },
+    ];
+
+    const compatibleContextCandidates = contextOptionCandidates.filter((candidate) => {
+      try {
+        const probeCanvas = document.createElement('canvas');
+        const contextName = candidate.requestWebgl1 ? 'webgl' : 'webgl2';
+        const gl =
+          probeCanvas.getContext(contextName, candidate.webgl) ??
+          (candidate.requestWebgl1
+            ? probeCanvas.getContext('experimental-webgl', candidate.webgl)
+            : null);
+        if (!gl) return false;
+        const loseCtx = (gl as WebGLRenderingContext).getExtension?.('WEBGL_lose_context') as
+          | { loseContext?: () => void }
+          | null;
+        loseCtx?.loseContext?.();
+        return true;
+      } catch {
+        return false;
+      }
+    });
+
+    if (compatibleContextCandidates.length === 0) {
+      setWebglError('WebGL 3D context is unavailable in this browser.');
+      return;
+    }
+
+    let viewer: CesiumViewer | null = null;
+    let lastViewerError: unknown = null;
+    for (const candidate of compatibleContextCandidates) {
+      try {
+        container.innerHTML = '';
+        viewer = new Cesium.Viewer(container, {
+          globe: new Cesium.Globe(marsEllipsoid),
+          terrainProvider: marsTerrainProvider,
+          mapProjection: new Cesium.GeographicProjection(marsEllipsoid),
+          contextOptions: candidate,
+          showRenderLoopErrors: false,
+          baseLayer: false,
+          baseLayerPicker: false,
+          geocoder: false,
+          timeline: false,
+          animation: false,
+          homeButton: false,
+          sceneModePicker: false,
+          navigationHelpButton: false,
+          fullscreenButton: false,
+          infoBox: false,
+          selectionIndicator: false,
+          creditContainer: document.createElement('div'),
+        });
+        break;
+      } catch (err) {
+        lastViewerError = err;
+        container.innerHTML = '';
+      }
+    }
+
+    if (!viewer) {
       setWebglError(
-        err instanceof Error
-          ? `WebGL 3D Globe failed to initialize: ${err.message}`
+        lastViewerError instanceof Error
+          ? `WebGL 3D Globe failed to initialize: ${lastViewerError.message}`
           : 'WebGL 3D context is unavailable in this browser.'
       );
       return;
@@ -1730,9 +1837,9 @@ export const MarsGlobe = forwardRef<MarsGlobeHandle, MarsGlobeProps>(function Ma
     viewer.scene.skyAtmosphere = marsSkyAtmosphere;
 
     viewer.scene.globe.baseColor = Cesium.Color.BLACK;
-    viewer.scene.globe.preloadSiblings = true;
+    viewer.scene.globe.preloadSiblings = false;
     viewer.scene.globe.preloadAncestors = true;
-    viewer.scene.globe.tileCacheSize = 800;
+    viewer.scene.globe.tileCacheSize = 1600;
     viewer.scene.globe.maximumScreenSpaceError = mobileOrTouch
       ? MOBILE_MAXIMUM_SCREEN_SPACE_ERROR
       : DESKTOP_MAXIMUM_SCREEN_SPACE_ERROR;
@@ -1880,16 +1987,22 @@ export const MarsGlobe = forwardRef<MarsGlobeHandle, MarsGlobeProps>(function Ma
         const promise = rawVikingRequestImage(col, row, level, request);
         if (promise && typeof promise.then === 'function') {
           pendingOpticalImages += 1;
+          pendingTrackedImages += 1;
+          beginBufferRequest();
           return promise.then(
             (img: unknown) => {
               pendingOpticalImages = Math.max(0, pendingOpticalImages - 1);
+              pendingTrackedImages = Math.max(0, pendingTrackedImages - 1);
               settledOpticalImages += 1;
               if (img) completedOpticalImages += 1;
+              finishBufferRequest();
               return img;
             },
             (err: unknown) => {
               pendingOpticalImages = Math.max(0, pendingOpticalImages - 1);
+              pendingTrackedImages = Math.max(0, pendingTrackedImages - 1);
               settledOpticalImages += 1;
+              finishBufferRequest();
               throw err;
             }
           );
@@ -1911,7 +2024,7 @@ export const MarsGlobe = forwardRef<MarsGlobeHandle, MarsGlobeProps>(function Ma
     opticalLayer.gamma = OPTICAL_COLOR_FAR.gamma;
     vikingLayerRef.current = opticalLayer;
 
-    // 2. Caltech Murray Lab Global CTX Mosaic V01 (5m/px at level 12, aligned with MDEM200M)
+    // 2. Caltech Murray Lab Global CTX Mosaic V01 (5m/px at level 12, color-substituted from Viking)
     const ctxProvider = new Cesium.UrlTemplateImageryProvider({
       url: 'https://astro.arcgis.com/arcgis/rest/services/OnMars/CTX1/MapServer/tile/{z}/{y}/{x}',
       tilingScheme: marsTilingScheme,
@@ -1920,6 +2033,58 @@ export const MarsGlobe = forwardRef<MarsGlobeHandle, MarsGlobeProps>(function Ma
       minimumLevel: 4,
       maximumLevel: 12,
     });
+    const ctxProviderWithReq = ctxProvider as {
+      requestImage?: (
+        col: number,
+        row: number,
+        level: number,
+        request?: unknown
+      ) => Promise<unknown> | undefined;
+    };
+    const rawCtxRequestImage = ctxProviderWithReq.requestImage?.bind(ctxProvider);
+    if (rawCtxRequestImage) {
+      ctxProviderWithReq.requestImage = (
+        col: number,
+        row: number,
+        level: number,
+        request?: unknown
+      ) => {
+        const promise = rawCtxRequestImage(col, row, level, request);
+        if (promise && typeof promise.then === 'function') {
+          pendingTrackedImages += 1;
+          beginBufferRequest();
+          return promise
+            .then((img: unknown) => {
+              if (!img || camClearanceMetersRef.current >= COLOR_SUBSTITUTION_MAX_ALTITUDE_METERS) {
+                return img;
+              }
+              const rect = marsTilingScheme.tileXYToRectangle(col, row, level);
+              return substituteVikingColorOnTile(
+                img,
+                Cesium.Math.toDegrees(rect.west),
+                Cesium.Math.toDegrees(rect.south),
+                Cesium.Math.toDegrees(rect.east),
+                Cesium.Math.toDegrees(rect.north),
+                level,
+                'ctx'
+              );
+            })
+            .then(
+              (result: unknown) => {
+                pendingTrackedImages = Math.max(0, pendingTrackedImages - 1);
+                finishBufferRequest();
+                return result;
+              },
+              (err: unknown) => {
+                pendingTrackedImages = Math.max(0, pendingTrackedImages - 1);
+                finishBufferRequest();
+                throw err;
+              }
+            );
+        }
+        return promise;
+      };
+    }
     const unbindCtxErr = ctxProvider.errorEvent.addEventListener((e: { retry?: boolean }) => {
       if (e) e.retry = false;
     });
@@ -1935,7 +2100,7 @@ export const MarsGlobe = forwardRef<MarsGlobeHandle, MarsGlobeProps>(function Ma
     ctxLayerRef.current = ctxLayer;
 
     // 2a-hirise. Close-range selective MRO HiRISE (~0.25m/px) overlays over curated landing sites.
-    // Bounded to exact site footprints & transparent outside coverage so default renderer stays intact everywhere else.
+    // Color-substituted dynamically per pixel from Viking's original mosaic so surface colors never wash out.
     const transparentTileFallback = document.createElement('canvas');
     transparentTileFallback.width = 4;
     transparentTileFallback.height = 4;
@@ -1948,7 +2113,7 @@ export const MarsGlobe = forwardRef<MarsGlobeHandle, MarsGlobeProps>(function Ma
         style: 'default',
         format: 'image/png',
         tileMatrixSetID: 'default028mm',
-        minimumLevel: 10,
+        minimumLevel: 8,
         maximumLevel: site.maxLevel,
         rectangle: Cesium.Rectangle.fromDegrees(
           site.bbox[0],
@@ -1976,7 +2141,43 @@ export const MarsGlobe = forwardRef<MarsGlobeHandle, MarsGlobeProps>(function Ma
         ) => {
           const p = rawReq(col, row, level, request);
           if (p && typeof p.then === 'function') {
-            return p.catch(() => transparentTileFallback);
+            pendingTrackedImages += 1;
+            beginBufferRequest();
+            return p
+              .then(
+                (img: unknown) => {
+                  if (
+                    !img ||
+                    img === transparentTileFallback ||
+                    camClearanceMetersRef.current >= COLOR_SUBSTITUTION_MAX_ALTITUDE_METERS
+                  ) {
+                    return img;
+                  }
+                  const rect = marsTilingScheme.tileXYToRectangle(col, row, level);
+                  return substituteVikingColorOnTile(
+                    img,
+                    Cesium.Math.toDegrees(rect.west),
+                    Cesium.Math.toDegrees(rect.south),
+                    Cesium.Math.toDegrees(rect.east),
+                    Cesium.Math.toDegrees(rect.north),
+                    level,
+                    'hirise'
+                  );
+                },
+                () => transparentTileFallback
+              )
+              .then(
+                (result: unknown) => {
+                  pendingTrackedImages = Math.max(0, pendingTrackedImages - 1);
+                  finishBufferRequest();
+                  return result;
+                },
+                (err: unknown) => {
+                  pendingTrackedImages = Math.max(0, pendingTrackedImages - 1);
+                  finishBufferRequest();
+                  throw err;
+                }
+              );
           }
           return p;
         };
@@ -1990,21 +2191,22 @@ export const MarsGlobe = forwardRef<MarsGlobeHandle, MarsGlobeProps>(function Ma
       configureLayerFiltering(hLayer);
       hLayer.show = false;
       hLayer.alpha = 0.0;
-      hLayer.contrast = 1.24;
-      hLayer.brightness = 1.04;
-      hLayer.gamma = 0.96;
-      hLayer.saturation = 1.0;
+      hLayer.hue = OPTICAL_COLOR_FAR.hue;
+      hLayer.contrast = OPTICAL_COLOR_FAR.contrast;
+      hLayer.brightness = OPTICAL_COLOR_FAR.brightness;
+      hLayer.gamma = OPTICAL_COLOR_FAR.gamma;
+      hLayer.saturation = OPTICAL_COLOR_FAR.saturation;
       hiriseLayers.push(hLayer);
     }
     hiriseLayersRef.current = hiriseLayers;
 
-    // 2a-tint. Warm dusty clay-terracotta surface tone (#d67e46 -> ~#A17A62) unifying Viking, CTX & HiRISE
+    // 2a-tint. Progressive ferric-oxide red surface glaze below 500 km (tints grayscale CTX1 too)
     const redTintCanvas = document.createElement('canvas');
     redTintCanvas.width = 8;
     redTintCanvas.height = 8;
     const redTintCtx = redTintCanvas.getContext('2d');
     if (redTintCtx) {
-      redTintCtx.fillStyle = '#d67e46';
+      redTintCtx.fillStyle = '#b83416';
       redTintCtx.fillRect(0, 0, 8, 8);
     }
     const redTintProvider = new Cesium.SingleTileImageryProvider({
@@ -2014,9 +2216,8 @@ export const MarsGlobe = forwardRef<MarsGlobeHandle, MarsGlobeProps>(function Ma
       ellipsoid: marsEllipsoid,
     });
     const redTintLayer = viewer.imageryLayers.addImageryProvider(redTintProvider);
-    configureLayerFiltering(redTintLayer);
-    redTintLayer.show = mapStyleRef.current === 'optical';
-    redTintLayer.alpha = mapStyleRef.current === 'optical' ? SURFACE_RED_TINT_FAR_ALPHA : 0.0;
+    redTintLayer.show = false;
+    redTintLayer.alpha = 0.0;
     redTintLayerRef.current = redTintLayer;
 
     // 2b. 3D Horizon-Emerging Martian Sky Dome Shell:
@@ -2179,7 +2380,10 @@ export const MarsGlobe = forwardRef<MarsGlobeHandle, MarsGlobeProps>(function Ma
     // 2b-horizon. Optical surface horizon haze (1,500 km -> surface atmosphere: milky-white curved-limb veil
     // mimicking orbital Mars photography, warming below 160 km into sandy-peach horizon haze) +
     // tangent-aware silhouette AA (horizon + internal terrain ridgelines + directional high-contrast lines).
-    if (Cesium.PostProcessStage && viewer.scene.postProcessStages?.add) {
+    const contextSupportsDepthTexture =
+      (viewer.scene as unknown as { context?: { depthTexture?: boolean } }).context
+        ?.depthTexture !== false;
+    if (Cesium.PostProcessStage && viewer.scene.postProcessStages?.add && contextSupportsDepthTexture) {
       const horizonDistanceFadeStage = new Cesium.PostProcessStage({
         name: 'ares_horizon_distance_fade',
         fragmentShader: `
@@ -2555,6 +2759,7 @@ export const MarsGlobe = forwardRef<MarsGlobeHandle, MarsGlobeProps>(function Ma
       maximumLevel: 8,
       tilingScheme: marsTilingScheme,
     });
+    trackImageryProviderRequests(reliefShadeProvider);
     const unbindShadeErr = reliefShadeProvider.errorEvent.addEventListener((e: { retry?: boolean }) => {
       if (e) e.retry = false;
     });
@@ -2576,6 +2781,7 @@ export const MarsGlobe = forwardRef<MarsGlobeHandle, MarsGlobeProps>(function Ma
       solarLongitudeLs: temperatureLs,
       maximumLevel: 13,
     });
+    trackImageryProviderRequests(temperatureProvider);
     const temperatureLayer = viewer.imageryLayers.addImageryProvider(temperatureProvider);
     configureLayerFiltering(temperatureLayer);
     temperatureLayer.show = false;
@@ -2591,6 +2797,7 @@ export const MarsGlobe = forwardRef<MarsGlobeHandle, MarsGlobeProps>(function Ma
       mode: 'radiation',
       maximumLevel: 13,
     });
+    trackImageryProviderRequests(radiationProvider);
     const radiationLayer = viewer.imageryLayers.addImageryProvider(radiationProvider);
     configureLayerFiltering(radiationLayer);
     radiationLayer.show = false;
@@ -2605,6 +2812,7 @@ export const MarsGlobe = forwardRef<MarsGlobeHandle, MarsGlobeProps>(function Ma
       mode: 'elevation',
       maximumLevel: 13,
     });
+    trackImageryProviderRequests(elevationProvider);
     const elevationLayer = viewer.imageryLayers.addImageryProvider(elevationProvider);
     configureLayerFiltering(elevationLayer);
     elevationLayer.show = false;
@@ -4645,12 +4853,12 @@ export const MarsGlobe = forwardRef<MarsGlobeHandle, MarsGlobeProps>(function Ma
     const scratchSunVecWC = new Cesium.Cartesian3();
     const scratchSunVecEC = new Cesium.Cartesian3();
 
-    // preUpdate runs right before UniformState updates frame lighting & enforces strict 10 m terrain clearance
+    // preUpdate runs right before UniformState updates frame lighting & enforces strict 1 km terrain clearance
     const scratchCenterScreen = new Cesium.Cartesian2();
     const scratchSlantBackVec = new Cesium.Cartesian3();
     const removePreUpdate = viewer.scene.preUpdate.addEventListener(() => {
       const camCarto = marsEllipsoid.cartesianToCartographic(viewer.camera.positionWC);
-      if (camCarto && camCarto.height < 40_000) {
+      if (camCarto && camCarto.height < 50_000) {
         const latDeg = Cesium.Math.toDegrees(camCarto.latitude);
         const lonDeg = Cesium.Math.toDegrees(camCarto.longitude);
         const exag = viewer.scene.verticalExaggeration;
@@ -4664,7 +4872,7 @@ export const MarsGlobe = forwardRef<MarsGlobeHandle, MarsGlobeProps>(function Ma
           );
         }
 
-        // Prevent tilted cameras from leaning closer than 10 m along view ray against slopes/cliffs
+        // Prevent tilted cameras from leaning closer than 1 km along view ray against slopes/cliffs
         const canvasEl = viewer.scene.canvas;
         scratchCenterScreen.x = canvasEl.clientWidth * 0.5;
         scratchCenterScreen.y = canvasEl.clientHeight * 0.5;
@@ -5455,6 +5663,10 @@ export const MarsGlobe = forwardRef<MarsGlobeHandle, MarsGlobeProps>(function Ma
         if (queuedCount > 0) {
           sawTileQueueActivity = true;
           settledRenderedFrames = 0;
+          cancelBufferHideTimer();
+          if (queuedCount > bufferBurstPeakQueue) {
+            bufferBurstPeakQueue = queuedCount;
+          }
         }
       }
     );
@@ -5538,16 +5750,22 @@ export const MarsGlobe = forwardRef<MarsGlobeHandle, MarsGlobeProps>(function Ma
       const camCarto = marsEllipsoid.cartesianToCartographic(viewer.camera.positionWC);
       const rawCamHeight = camCarto ? camCarto.height : DEFAULT_CAMERA_HEIGHT_METERS;
       let camClearanceM = Math.max(0, rawCamHeight);
-      if (camCarto && rawCamHeight < 250_000) {
+      if (camCarto && rawCamHeight < 450_000) {
         const groundElev = sampleElevationAt(Cesium.Math.toDegrees(camCarto.longitude), Cesium.Math.toDegrees(camCarto.latitude));
         camClearanceM = Math.max(0, rawCamHeight - groundElev);
+      }
+      camClearanceMetersRef.current = camClearanceM;
+
+      const under400Km = camClearanceM < COLOR_SUBSTITUTION_MAX_ALTITUDE_METERS;
+      if (under400Km && mapStyleRef.current === 'optical') {
+        void warmVikingGlobalColorAtlas();
       }
 
       // Tighten heightmap subdivision smoothly below 140 km so the planetary horizon curve & ridgelines are smooth
       const baseSSE = mobileOrTouch
         ? MOBILE_MAXIMUM_SCREEN_SPACE_ERROR
         : DESKTOP_MAXIMUM_SCREEN_SPACE_ERROR;
-      const closeSse = mobileOrTouch ? 0.75 : 0.45;
+      const closeSse = mobileOrTouch ? 1.45 : 1.15;
       const closeSseBlend = Cesium.Math.clamp((140_000 - camClearanceM) / 115_000, 0.0, 1.0);
       const targetSSE = lerp(baseSSE, closeSse, closeSseBlend);
       if (Math.abs((viewer.scene.globe.maximumScreenSpaceError ?? baseSSE) - targetSSE) > 0.02) {
@@ -5555,12 +5773,10 @@ export const MarsGlobe = forwardRef<MarsGlobeHandle, MarsGlobeProps>(function Ma
       }
 
       const closeHiriseT = getCloseHiriseMatchProgress(camClearanceM);
-      const ctxOpacity = getCtxFadeAlpha(camClearanceM, closeHiriseT);
-      const hiriseOpacity = getHiriseFadeAlpha(camClearanceM);
-      // Progressively warm surface into sandy clay-terracotta (#A17A62) & harmonize NASA Viking/CTX with HiRISE.
+      const ctxOpacity = under400Km ? getCtxFadeAlpha(camClearanceM, closeHiriseT) : 0.0;
+      const hiriseOpacity = under400Km ? getHiriseFadeAlpha(camClearanceM) : 0.0;
       const surfaceRedT = getSurfaceRedTintProgress(camClearanceM);
-      const midTintAlpha = lerp(SURFACE_RED_TINT_FAR_ALPHA, SURFACE_RED_TINT_MAX_ALPHA, surfaceRedT);
-      const redTintOpacity = lerp(midTintAlpha, SURFACE_RED_TINT_CLOSE_ALPHA, closeHiriseT);
+      const redTintOpacity = 0.0;
       if (mapStyleRef.current === 'optical' || mapStyleRef.current === 'radiation') {
         applyOpticalColorForAltitude(
           vikingLayerRef.current,
@@ -5573,17 +5789,19 @@ export const MarsGlobe = forwardRef<MarsGlobeHandle, MarsGlobeProps>(function Ma
       if (layerTransitionFrameRef.current === null) {
         if (ctxLayerRef.current) {
           ctxLayerRef.current.alpha = ctxOpacity;
-          ctxLayerRef.current.show = mapStyleRef.current === 'optical' && ctxOpacity > 0.003;
+          ctxLayerRef.current.show =
+            under400Km && mapStyleRef.current === 'optical' && ctxOpacity > 0.003;
         }
-        const showHiriseOptical = mapStyleRef.current === 'optical' && hiriseOpacity > 0.003;
+        const showHiriseOptical =
+          under400Km && mapStyleRef.current === 'optical' && hiriseOpacity > 0.003;
         for (const hLayer of hiriseLayersRef.current) {
-          hLayer.alpha = mapStyleRef.current === 'optical' ? hiriseOpacity : 0.0;
+          hLayer.alpha =
+            under400Km && mapStyleRef.current === 'optical' ? hiriseOpacity : 0.0;
           hLayer.show = showHiriseOptical;
         }
         if (redTintLayerRef.current) {
-          redTintLayerRef.current.alpha = mapStyleRef.current === 'optical' ? redTintOpacity : 0.0;
-          redTintLayerRef.current.show =
-            mapStyleRef.current === 'optical' && redTintOpacity > 0.003;
+          redTintLayerRef.current.alpha = redTintOpacity;
+          redTintLayerRef.current.show = false;
         }
       }
       const cloudShell = cloudShellPrimitiveRef.current;
@@ -5872,6 +6090,103 @@ export const MarsGlobe = forwardRef<MarsGlobeHandle, MarsGlobeProps>(function Ma
         ) {
           reveal();
         }
+      } else {
+        const surface = (
+          viewer.scene.globe as unknown as {
+            _surface?: {
+              _tilesToRender?: Array<{
+                renderable?: boolean;
+                data?: {
+                  imagery?: Array<{
+                    loadingImagery?: {
+                      state?: number;
+                      imageryLayer?: { show?: boolean };
+                    };
+                  }>;
+                };
+              }>;
+            };
+          }
+        )._surface;
+
+        const tilesToRender = surface?._tilesToRender;
+        let visTotal = 0;
+        let visReady = 0;
+        if (Array.isArray(tilesToRender)) {
+          for (const tile of tilesToRender) {
+            visTotal += 1;
+            let tileDone = tile.renderable !== false;
+            if (tileDone && Array.isArray(tile.data?.imagery)) {
+              for (const ti of tile.data.imagery) {
+                const loading = ti.loadingImagery;
+                if (loading && loading.imageryLayer?.show) {
+                  const state = loading.state;
+                  if (state !== undefined && state < 4) {
+                    tileDone = false;
+                    break;
+                  }
+                }
+              }
+            }
+            if (tileDone) visReady += 1;
+          }
+        }
+
+        const queueLen = Math.max(0, lastTileQueueLength);
+        const hasPendingBufferWork =
+          pendingTerrainTiles > 0 ||
+          pendingTrackedImages > 0 ||
+          queueLen > 0 ||
+          !viewer.scene.globe.tilesLoaded ||
+          (visTotal > 0 && visReady < visTotal);
+
+        if (hasPendingBufferWork) {
+          cancelBufferHideTimer();
+          bufferIsActive = true;
+
+          let weightedSum = 0;
+          let totalWeight = 0;
+          if (bufferBurstReqTotal > 0) {
+            const reqRatio = Math.min(1, Math.max(0, bufferBurstReqDone / bufferBurstReqTotal));
+            weightedSum += reqRatio * 0.45;
+            totalWeight += 0.45;
+          }
+          if (bufferBurstPeakQueue > 0 || queueLen > 0) {
+            const queueRatio =
+              bufferBurstPeakQueue > 0
+                ? 1 - Math.min(1, queueLen / bufferBurstPeakQueue)
+                : 0;
+            weightedSum += queueRatio * 0.2;
+            totalWeight += 0.2;
+          }
+          if (visTotal > 0) {
+            const visRatio = visReady / visTotal;
+            weightedSum += visRatio * 0.35;
+            totalWeight += 0.35;
+          }
+
+          const combinedRatio = totalWeight > 0 ? weightedSum / totalWeight : 0;
+          const pct = Math.max(1, Math.min(99, Math.round(combinedRatio * 100)));
+          if (pct !== bufferLastPct && (now - bufferLastEmitAt >= 50 || bufferLastPct < 0)) {
+            bufferLastPct = pct;
+            bufferLastEmitAt = now;
+            onRenderProgressChangeRef.current?.(pct);
+          }
+        } else if (bufferIsActive) {
+          bufferIsActive = false;
+          bufferBurstReqTotal = 0;
+          bufferBurstReqDone = 0;
+          bufferBurstPeakQueue = 0;
+          bufferLastPct = 100;
+          bufferLastEmitAt = now;
+          onRenderProgressChangeRef.current?.(100);
+          cancelBufferHideTimer();
+          bufferHideTimerId = window.setTimeout(() => {
+            bufferHideTimerId = null;
+            bufferLastPct = -1;
+            onRenderProgressChangeRef.current?.(null);
+          }, 320);
+        }
       }
     });
 
@@ -5991,9 +6306,12 @@ export const MarsGlobe = forwardRef<MarsGlobeHandle, MarsGlobeProps>(function Ma
       if (!viewer.isDestroyed()) {
         viewer.destroy();
       }
+      cancelBufferHideTimer();
+      trackImageryProviderRequestsRef.current = null;
       viewerRef.current = null;
       rebuildGridRef.current = null;
       onCameraTelemetryChangeRef.current(null);
+      onRenderProgressChangeRef.current?.(null);
     };
   }, []);
 
@@ -6039,12 +6357,13 @@ export const MarsGlobe = forwardRef<MarsGlobeHandle, MarsGlobeProps>(function Ma
       layers.push({ layer: opticalLayer, targetAlpha: isOpticalBase ? 1.0 : 0.0 });
     }
     if (ctxLayer || hiriseLayers.length > 0 || redTintLayer) {
+      const under400Km = camHeight < COLOR_SUBSTITUTION_MAX_ALTITUDE_METERS;
       if (ctxLayer) {
         applyCtxColorForAltitude(ctxLayer, camHeight, closeHiriseT);
-        const ctxOpacity = getCtxFadeAlpha(camHeight, closeHiriseT);
+        const ctxOpacity = under400Km ? getCtxFadeAlpha(camHeight, closeHiriseT) : 0.0;
         layers.push({ layer: ctxLayer, targetAlpha: mapStyle === 'optical' ? ctxOpacity : 0.0 });
       }
-      const hiriseOpacity = getHiriseFadeAlpha(camHeight);
+      const hiriseOpacity = under400Km ? getHiriseFadeAlpha(camHeight) : 0.0;
       for (const hLayer of hiriseLayers) {
         layers.push({
           layer: hLayer,
@@ -6052,13 +6371,9 @@ export const MarsGlobe = forwardRef<MarsGlobeHandle, MarsGlobeProps>(function Ma
         });
       }
       if (redTintLayer) {
-        const midTintAlpha = lerp(
-          SURFACE_RED_TINT_FAR_ALPHA,
-          SURFACE_RED_TINT_MAX_ALPHA,
-          getSurfaceRedTintProgress(camHeight)
-        );
-        const redOpacity = lerp(midTintAlpha, SURFACE_RED_TINT_CLOSE_ALPHA, closeHiriseT);
-        layers.push({ layer: redTintLayer, targetAlpha: mapStyle === 'optical' ? redOpacity : 0.0 });
+        redTintLayer.alpha = 0.0;
+        redTintLayer.show = false;
+        layers.push({ layer: redTintLayer, targetAlpha: 0.0 });
       }
     }
 
@@ -6161,6 +6476,7 @@ export const MarsGlobe = forwardRef<MarsGlobeHandle, MarsGlobeProps>(function Ma
       solarLongitudeLs: temperatureLs,
       maximumLevel: 13,
     });
+    trackImageryProviderRequestsRef.current?.(provider);
     const nextLayer = viewer.imageryLayers.addImageryProvider(provider);
     nextLayer.magnificationFilter = Cesium.TextureMagnificationFilter.LINEAR;
     nextLayer.minificationFilter = Cesium.TextureMinificationFilter.LINEAR;

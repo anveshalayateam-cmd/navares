@@ -15,6 +15,7 @@ export interface CameraTelemetry {
 interface CursorTelemetryPillProps {
   telemetry: CursorTelemetry | null;
   cameraTelemetry: CameraTelemetry | null;
+  renderProgress?: number | null;
 }
 
 function formatDms(value: number, positiveHemisphere: string, negativeHemisphere: string): string {
@@ -50,7 +51,11 @@ function formatAltitude(meters: number): string {
   return `${(meters / 1000).toLocaleString(undefined, { maximumFractionDigits: 0 })} km`;
 }
 
-export function CursorTelemetryPill({ telemetry, cameraTelemetry }: CursorTelemetryPillProps) {
+export function CursorTelemetryPill({
+  telemetry,
+  cameraTelemetry,
+  renderProgress = null,
+}: CursorTelemetryPillProps) {
   const metersPerPixel = cameraTelemetry?.metersPerPixel ?? 0;
   const scaleDistance = chooseScaleDistance(metersPerPixel * 110);
   const scaleWidth = metersPerPixel > 0 ? Math.max(28, Math.min(124, (scaleDistance / metersPerPixel))) : 72;
@@ -69,6 +74,32 @@ export function CursorTelemetryPill({ telemetry, cameraTelemetry }: CursorTeleme
             <span className="absolute right-0 top-[-2px] h-1.5 border-r border-slate-200" />
           </div>
         </div>
+        {renderProgress !== null && (
+          <div
+            className="ml-0.5 flex shrink-0 items-center gap-1 sm:gap-1.5"
+            aria-label={`Terrain and imagery render progress ${renderProgress}%`}
+          >
+            <svg
+              viewBox="0 0 16 16"
+              className={`h-3 w-3 sm:h-3.5 sm:w-3.5 ${renderProgress < 100 ? 'animate-spin' : ''}`}
+              aria-hidden="true"
+            >
+              <circle
+                cx="8"
+                cy="8"
+                r="5.5"
+                fill="none"
+                stroke="#3b82f6"
+                strokeWidth="2.4"
+                strokeLinecap="butt"
+                strokeDasharray={renderProgress < 100 ? '25.5 10' : undefined}
+              />
+            </svg>
+            <span className="font-mono-tabular text-[9px] sm:text-[10px] leading-none text-slate-200 tabular-nums">
+              {renderProgress}%
+            </span>
+          </div>
+        )}
       </div>
 
       <div className="shrink-0 font-mono-tabular text-slate-400">

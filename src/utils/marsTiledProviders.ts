@@ -237,9 +237,9 @@ export function createMarsProceduralImageryProvider({
             const darkTone = rockToneBuf[gIdx];
             const ripple = rockRippleBuf[gIdx];
 
-            let baseR = 161;
-            let baseG = 122;
-            let baseB = 98;
+            let baseR = 198;
+            let baseG = 88;
+            let baseB = 54;
 
             if (rockMask > 0.08) {
               if (geology === 'polar-ice') {
@@ -247,13 +247,13 @@ export function createMarsProceduralImageryProvider({
                 baseG = lerp(188, 218, darkTone);
                 baseB = lerp(182, 214, darkTone);
               } else if (geology === 'delta-sedimentary') {
-                baseR = lerp(168, 128, darkTone);
-                baseG = lerp(128, 96, darkTone);
-                baseB = lerp(100, 78, darkTone);
+                baseR = lerp(182, 134, darkTone);
+                baseG = lerp(84, 62, darkTone);
+                baseB = lerp(52, 42, darkTone);
               } else {
-                baseR = lerp(146, 98, darkTone);
-                baseG = lerp(110, 74, darkTone);
-                baseB = lerp(88, 60, darkTone);
+                baseR = lerp(124, 78, darkTone);
+                baseG = lerp(64, 44, darkTone);
+                baseB = lerp(46, 34, darkTone);
               }
             } else {
               const rippleShade = 0.92 + ripple * 0.1;
@@ -262,9 +262,9 @@ export function createMarsProceduralImageryProvider({
                 baseG = 192 * rippleShade;
                 baseB = 182 * rippleShade;
               } else {
-                baseR = 161 * rippleShade;
-                baseG = 122 * rippleShade;
-                baseB = 98 * rippleShade;
+                baseR = 198 * rippleShade;
+                baseG = 88 * rippleShade;
+                baseB = 54 * rippleShade;
               }
             }
 

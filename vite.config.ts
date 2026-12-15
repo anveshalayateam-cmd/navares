@@ -98,7 +98,7 @@ export default defineConfig(() => {
         manifest: PWA_MANIFEST,
         workbox: {
           globPatterns: ['**/*.{js,css,html,ico,svg,wasm,woff,woff2}', 'favicon*.png', 'pwa-*.png', 'apple-touch-icon.png'],
-          globIgnores: ['mola/**', 'assets/aistudio/**'],
+          globIgnores: ['mola/**', 'color/**', 'assets/aistudio/**'],
           maximumFileSizeToCacheInBytes: 12 * 1024 * 1024,
           runtimeCaching: [
             {
@@ -108,6 +108,20 @@ export default defineConfig(() => {
                 cacheName: 'mars-mola-terrain',
                 expiration: {
                   maxEntries: 16,
+                  maxAgeSeconds: 60 * 60 * 24 * 30,
+                },
+                cacheableResponse: {
+                  statuses: [0, 200],
+                },
+              },
+            },
+            {
+              urlPattern: /\/color\/.*\.webp$/i,
+              handler: 'CacheFirst',
+              options: {
+                cacheName: 'mars-finalized-color',
+                expiration: {
+                  maxEntries: 4,
                   maxAgeSeconds: 60 * 60 * 24 * 30,
                 },
                 cacheableResponse: {
