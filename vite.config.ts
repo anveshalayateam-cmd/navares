@@ -76,8 +76,6 @@ self.addEventListener('fetch', () => {});
 }
 
 export default defineConfig(() => {
-  const isHmrDisabled = process.env.DISABLE_HMR === 'true';
-
   return {
     plugins: [
       react(),
@@ -86,9 +84,6 @@ export default defineConfig(() => {
         registerType: 'autoUpdate',
         includeAssets: [
           'favicon.ico',
-          'favicon.png',
-          'favicon-32x32.png',
-          'favicon-16x16.png',
           'assets/aistudio/1123-Photoroom_ef752b24.png',
           'apple-touch-icon.png',
           'pwa-192x192.png',
@@ -97,8 +92,8 @@ export default defineConfig(() => {
         ],
         manifest: PWA_MANIFEST,
         workbox: {
-          globPatterns: ['**/*.{js,css,html,ico,svg,wasm,woff,woff2}', 'favicon*.png', 'pwa-*.png', 'apple-touch-icon.png'],
-          globIgnores: ['mola/**', 'color/**', 'assets/aistudio/**'],
+          globPatterns: ['**/*.{js,css,html,ico,svg,wasm,woff,woff2}', 'pwa-*.png', 'apple-touch-icon.png'],
+          globIgnores: ['mola/**', 'assets/aistudio/**'],
           maximumFileSizeToCacheInBytes: 12 * 1024 * 1024,
           runtimeCaching: [
             {
@@ -108,20 +103,6 @@ export default defineConfig(() => {
                 cacheName: 'mars-mola-terrain',
                 expiration: {
                   maxEntries: 16,
-                  maxAgeSeconds: 60 * 60 * 24 * 30,
-                },
-                cacheableResponse: {
-                  statuses: [0, 200],
-                },
-              },
-            },
-            {
-              urlPattern: /\/color\/.*\.webp$/i,
-              handler: 'CacheFirst',
-              options: {
-                cacheName: 'mars-finalized-color',
-                expiration: {
-                  maxEntries: 4,
                   maxAgeSeconds: 60 * 60 * 24 * 30,
                 },
                 cacheableResponse: {
@@ -174,11 +155,11 @@ export default defineConfig(() => {
           ],
         },
         devOptions: {
-          enabled: !isHmrDisabled,
+          enabled: false,
           type: 'module',
         },
       }),
-      ...(isHmrDisabled ? [servePwaWithoutHmrPlugin()] : []),
+      servePwaWithoutHmrPlugin(),
     ],
     resolve: {
       alias: {

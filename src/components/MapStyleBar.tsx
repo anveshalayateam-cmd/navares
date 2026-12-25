@@ -67,7 +67,6 @@ export function MapStyleBar({
   onTemperatureLsChange,
 }: MapStyleBarProps) {
   const [collapsedLegendMode, setCollapsedLegendMode] = useState<MapStyleMode | null>(null);
-
   const toggleLegend = (mode: MapStyleMode) => {
     setCollapsedLegendMode((current) => (current === mode ? null : mode));
   };

@@ -58,10 +58,6 @@ import { loadMolaMegdrRaster } from '../utils/molaMegdr';
 const sampleElevationAt = (lonDeg: number, latDeg: number): number =>
   sampleBestElevationMeters(latDeg, lonDeg);
 import { createMarsProceduralImageryProvider } from '../utils/marsTiledProviders';
-import {
-  substituteVikingColorOnTile,
-  warmVikingGlobalColorAtlas,
-} from '../utils/vikingColorSampler';
 import { CameraTelemetry, CursorTelemetry } from './CursorTelemetryPill';
 import { DroppedPinCandidate } from './DropPinOverlay';
 import { MapStyleMode } from './MapStyleBar';
@@ -2149,21 +2145,7 @@ export const MarsGlobe = forwardRef<MarsGlobeHandle, MarsGlobeProps>(function Ma
           pendingTrackedImages += 1;
           beginBufferRequest();
           return promise
-            .then((img: unknown) => {
-              if (!img || camClearanceMetersRef.current >= COLOR_SUBSTITUTION_MAX_ALTITUDE_METERS) {
-                return img;
-              }
-              const rect = marsTilingScheme.tileXYToRectangle(col, row, level);
-              return substituteVikingColorOnTile(
-                img,
-                Cesium.Math.toDegrees(rect.west),
-                Cesium.Math.toDegrees(rect.south),
-                Cesium.Math.toDegrees(rect.east),
-                Cesium.Math.toDegrees(rect.north),
-                level,
-                'ctx'
-              );
-            })
+            .then((img: unknown) => img)
             .then(
               (result: unknown) => {
                 pendingTrackedImages = Math.max(0, pendingTrackedImages - 1);
@@ -2261,25 +2243,7 @@ export const MarsGlobe = forwardRef<MarsGlobeHandle, MarsGlobeProps>(function Ma
             beginBufferRequest();
             return p
               .then(
-                (img: unknown) => {
-                  if (
-                    !img ||
-                    img === transparentTileFallback ||
-                    camClearanceMetersRef.current >= COLOR_SUBSTITUTION_MAX_ALTITUDE_METERS
-                  ) {
-                    return img;
-                  }
-                  const rect = marsTilingScheme.tileXYToRectangle(col, row, level);
-                  return substituteVikingColorOnTile(
-                    img,
-                    Cesium.Math.toDegrees(rect.west),
-                    Cesium.Math.toDegrees(rect.south),
-                    Cesium.Math.toDegrees(rect.east),
-                    Cesium.Math.toDegrees(rect.north),
-                    level,
-                    'hirise'
-                  );
-                },
+                (img: unknown) => img,
                 () => transparentTileFallback
               )
               .then(
@@ -5933,9 +5897,6 @@ export const MarsGlobe = forwardRef<MarsGlobeHandle, MarsGlobeProps>(function Ma
       camClearanceMetersRef.current = camClearanceM;
 
       const under400Km = camClearanceM < COLOR_SUBSTITUTION_MAX_ALTITUDE_METERS;
-      if (under400Km && mapStyleRef.current === 'optical') {
-        void warmVikingGlobalColorAtlas();
-      }
 
       // Tighten heightmap subdivision smoothly below 140 km so the planetary horizon curve & ridgelines are smooth
       const baseSSE = mobileOrTouch

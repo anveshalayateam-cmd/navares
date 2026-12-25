@@ -205,6 +205,9 @@ export function sampleElevationAt(
   latDeg: number,
   fallback?: () => number
 ): number {
+  if (!Number.isFinite(lonDeg) || !Number.isFinite(latDeg)) {
+    return fallback ? fallback() : 0;
+  }
   const clampedLatitude = Math.max(-90, Math.min(90, latDeg));
 
   if (heightValues) {
