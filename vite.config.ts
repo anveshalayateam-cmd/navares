@@ -186,11 +186,7 @@ export default defineConfig(() => {
       },
     },
     build: {
-      rollupOptions: {
-        output: {
-          inlineDynamicImports: true,
-        },
-      },
+      chunkSizeWarningLimit: 1800,
     },
     server: {
       allowedHosts: true as const,

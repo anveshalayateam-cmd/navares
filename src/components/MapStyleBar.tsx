@@ -20,10 +20,10 @@ interface MapStyleBarProps {
 }
 
 const STYLE_OPTIONS: Array<{ id: MapStyleMode; label: string; title: string }> = [
-  { id: 'optical', label: 'Optical', title: 'NASA Viking 232m Natural Color + MRO CTX Detail' },
-  { id: 'radiation', label: 'Radiation', title: 'MSL RAD Calibrated Surface Radiation Levels' },
-  { id: 'temperature', label: 'Temperature', title: 'NASA MGS TES quality-screened daytime retrievals by Mars solar season' },
-  { id: 'elevation', label: 'Elevation', title: 'MOLA Grayscale Elevation (Black = Lowest, White = Highest)' },
+  { id: 'optical', label: 'Optical', title: 'NASA Viking 232m Color + MRO CTX/HiRISE Detail (open Workspace → Layers for raw grayscale)' },
+  { id: 'radiation', label: 'Radiation', title: 'Modeled Surface Radiation (1D atmospheric column shielding calibrated to MSL RAD)' },
+  { id: 'temperature', label: 'Temperature', title: 'NASA MGS TES daytime retrievals by Mars solar season (with multi-season fallback)' },
+  { id: 'elevation', label: 'Elevation', title: 'MOLA / MDEM200M Grayscale Elevation (Black = Lowest, White = Highest)' },
 ];
 
 function LegendCollapseHeader({
@@ -107,7 +107,7 @@ export function MapStyleBar({
                   aria-label="Mars solar longitude season for NASA TES surface temperatures"
                   className="mt-1 w-full cursor-pointer accent-cyan-400"
                 />
-                <p className="text-[9px] leading-snug text-slate-300/75">NASA MGS TES daytime retrievals; cells without valid observations remain transparent.</p>
+                <p className="text-[9px] leading-snug text-slate-300/75">NASA MGS TES daytime retrievals; sparse Ls cells fall back to multi-season average; cells with zero archive hits remain transparent.</p>
               </div>
             </div>
           )}
@@ -119,7 +119,7 @@ export function MapStyleBar({
           <LegendCollapseHeader label="Radiation legend" collapsed={collapsedLegendMode === 'radiation'} onToggle={() => toggleLegend('radiation')} />
           {collapsedLegendMode !== 'radiation' && (
             <div className="hud-scroll mt-1.5 flex flex-wrap items-center justify-center gap-x-2.5 gap-y-1.5 overflow-y-auto pr-0.5">
-              <span className="text-[10px] sm:text-[11px] font-medium text-slate-100">Radiation Dose (MSL RAD):</span>
+              <span className="text-[10px] sm:text-[11px] font-medium text-slate-100">Modeled Dose (1D Elevation · MSL RAD):</span>
               <span className="whitespace-nowrap font-mono-tabular text-[10px] sm:text-[11px] text-slate-200">0.2 mSv/day (Sheltered)</span>
               <div aria-label="Radiation scale from 0.2 mSv/day sheltered black to 1.2+ mSv/day high exposure bright green" className="h-2.5 w-28 sm:w-44 rounded-full border border-white/15" style={{ background: 'linear-gradient(90deg, #000000 0%, #001a05 22%, #008f11 55%, #00ff41 85%, #7dff9b 100%)' }} />
               <span className="whitespace-nowrap font-mono-tabular text-[10px] sm:text-[11px] font-semibold text-[#00FF41]">1.2+ mSv/day (High)</span>

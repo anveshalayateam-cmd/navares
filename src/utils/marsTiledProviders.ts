@@ -1,3 +1,4 @@
+import { sampleBestElevationMeters } from '../globe/marsTerrainProvider';
 import {
   classifyMarsSiteGeology,
   sampleMarsRockMicroSample,
@@ -9,12 +10,14 @@ import {
   sampleTesTemperatureFast,
   tempToRainbowRgb,
 } from './marsOverlayMaps';
-import { loadMolaMegdrRaster, sampleElevationAt } from './molaMegdr';
+import { sampleMarsWaterAvailability } from './marsWaterModel';
+import { loadMolaMegdrRaster } from './molaMegdr';
 
 export type MarsProceduralLayerMode =
   | 'elevation'
   | 'radiation'
   | 'temperature'
+  | 'water'
   | 'rock-detail';
 
 interface CreateProceduralProviderOptions {
@@ -38,6 +41,20 @@ function clampByte(v: number): number {
 
 function clamp(v: number, min: number, max: number): number {
   return v < min ? min : v > max ? max : v;
+}
+
+function waterWtPctToRgb(wtPct: number): [number, number, number] {
+  const t = clamp((wtPct - 1.5) / 48.5, 0, 1);
+  if (t < 0.12) {
+    const k = t / 0.12;
+    return [Math.round(35 + 15 * k), Math.round(28 + 34 * k), Math.round(45 + 65 * k)];
+  }
+  if (t < 0.45) {
+    const k = (t - 0.12) / 0.33;
+    return [Math.round(50 - 34 * k), Math.round(62 + 120 * k), Math.round(110 + 115 * k)];
+  }
+  const k = (t - 0.45) / 0.55;
+  return [Math.round(16 + 190 * k), Math.round(182 + 65 * k), Math.round(225 + 30 * k)];
 }
 
 function lerp(a: number, b: number, t: number): number {
@@ -69,9 +86,11 @@ export function createMarsProceduralImageryProvider({
       ? 'NASA MGS TES Seasonal Surface Temperature Pyramid'
       : mode === 'radiation'
         ? 'MSL RAD Atmospheric Column Shielding Model'
-        : mode === 'rock-detail'
-          ? 'Procedural Site-Geology Rock & Regolith Micro-Shading'
-          : 'MOLA Multi-Resolution Hypsometric Pyramid';
+        : mode === 'water'
+          ? 'NASA 2001 Mars Odyssey GRS/NS Water-Equivalent Hydrogen'
+          : mode === 'rock-detail'
+            ? 'Procedural Site-Geology Rock & Regolith Micro-Shading'
+            : 'MOLA Multi-Resolution Hypsometric Pyramid';
 
   const scratchBySize = new Map<
     number,
@@ -310,8 +329,15 @@ export function createMarsProceduralImageryProvider({
               data[idx + 2] = b;
               data[idx + 3] = 255;
             }
+          } else if (mode === 'water') {
+            const water = sampleMarsWaterAvailability(latDeg, lonDeg);
+            const [r, g, b] = waterWtPctToRgb(water.waterWtPct);
+            data[idx] = r;
+            data[idx + 1] = g;
+            data[idx + 2] = b;
+            data[idx + 3] = 255;
           } else if (mode === 'radiation') {
-            const elevMeters = sampleElevationAt(lonDeg, latDeg);
+            const elevMeters = sampleBestElevationMeters(latDeg, lonDeg);
             const dose = computeSurfaceRadiationDoseFromElev(elevMeters);
             const [r, g, b] = doseToBlackGreenRgb(dose);
             data[idx] = r;
@@ -319,7 +345,7 @@ export function createMarsProceduralImageryProvider({
             data[idx + 2] = b;
             data[idx + 3] = 255;
           } else {
-            const elevMeters = sampleElevationAt(lonDeg, latDeg);
+            const elevMeters = sampleBestElevationMeters(latDeg, lonDeg);
             const [r, g, b] = elevationToGrayscaleRgb(elevMeters);
             data[idx] = r;
             data[idx + 1] = g;

@@ -7,6 +7,25 @@ import {
   TelemetryMode,
 } from '../data/marsData';
 import { getLocationAreaInfo } from '../data/marsFeatureOutlines';
+import {
+  HYPOTHESIS_ZONES,
+  SCALE_ANCHORS,
+  projectScaleAnchorToMars,
+} from '../globe/marsGuidesAndAnchors';
+import {
+  BaseImageryId,
+  CameraPose,
+  CompareLayerMode,
+  CustomGeoJsonOverlay,
+  DEFAULT_OVERLAYS,
+  OpticalColorMode,
+  VerticalExaggeration,
+  WorkspaceOverlays,
+} from '../globe/marsLayerTypes';
+import {
+  createMarsHybridTerrainProvider,
+  sampleBestElevationMeters,
+} from '../globe/marsTerrainProvider';
 import { LiveOrbiterElements } from '../services/marsOrbiterSync';
 import { RoverTelemetryFix } from '../services/marsRoverTelemetry';
 import { CesiumEntity, CesiumImageryLayer, CesiumViewer } from '../types/cesium';
@@ -34,10 +53,10 @@ import {
   unwrapPolygonRing,
 } from '../utils/marsWaterModel';
 import { getGlobalMarsCloudCanvas } from '../utils/marsClouds';
-import {
-  loadMolaMegdrRaster,
-  sampleElevationAt,
-} from '../utils/molaMegdr';
+import { loadMolaMegdrRaster } from '../utils/molaMegdr';
+
+const sampleElevationAt = (lonDeg: number, latDeg: number): number =>
+  sampleBestElevationMeters(latDeg, lonDeg);
 import { createMarsProceduralImageryProvider } from '../utils/marsTiledProviders';
 import {
   substituteVikingColorOnTile,
@@ -60,6 +79,8 @@ export interface LiveSatellitePosition {
 export interface MarsGlobeHandle {
   zoomToLocation: (lat: number, lon: number, alt?: number) => void;
   zoomToTarget: (target: MarsTarget) => void;
+  flyToPose: (pose: CameraPose) => void;
+  getCameraPose: () => CameraPose | null;
   startZoomIn: () => void;
   startZoomOut: () => void;
   stopZoom: () => void;
@@ -77,6 +98,15 @@ export interface MarsGlobeHandle {
 interface MarsGlobeProps {
   selectedTargetId: string | null;
   mapStyle: MapStyleMode;
+  baseImagery?: BaseImageryId;
+  colorMode?: OpticalColorMode;
+  overlays?: WorkspaceOverlays;
+  verticalExaggeration?: VerticalExaggeration;
+  sunAzimuthDeg?: number | null;
+  compareMode?: CompareLayerMode;
+  compareSplit?: number;
+  customGeoJson?: CustomGeoJsonOverlay | null;
+  initialCameraPose?: CameraPose;
   temperatureLs: number;
   sunShadowEnabled: boolean;
   gridEnabled: boolean;
@@ -647,6 +677,15 @@ export const MarsGlobe = forwardRef<MarsGlobeHandle, MarsGlobeProps>(function Ma
   {
     selectedTargetId,
     mapStyle,
+    baseImagery = 'viking-natural',
+    colorMode = 'natural-enhanced',
+    overlays = DEFAULT_OVERLAYS,
+    verticalExaggeration = 1,
+    sunAzimuthDeg = null,
+    compareMode = 'none',
+    compareSplit = 0.5,
+    customGeoJson = null,
+    initialCameraPose,
     temperatureLs,
     sunShadowEnabled,
     gridEnabled,
@@ -693,6 +732,7 @@ export const MarsGlobe = forwardRef<MarsGlobeHandle, MarsGlobeProps>(function Ma
 
   const vikingLayerRef = useRef<CesiumImageryLayer | null>(null);
   const ctxLayerRef = useRef<CesiumImageryLayer | null>(null);
+  const ctxRawLayerRef = useRef<CesiumImageryLayer | null>(null);
   const hiriseLayersRef = useRef<CesiumImageryLayer[]>([]);
   const redTintLayerRef = useRef<CesiumImageryLayer | null>(null);
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -707,7 +747,12 @@ export const MarsGlobe = forwardRef<MarsGlobeHandle, MarsGlobeProps>(function Ma
   const loadedTemperatureLsRef = useRef<number | null>(null);
   const radiationLayerRef = useRef<CesiumImageryLayer | null>(null);
   const elevationLayerRef = useRef<CesiumImageryLayer | null>(null);
+  const waterLayerRef = useRef<CesiumImageryLayer | null>(null);
   const gridEntitiesRef = useRef<CesiumEntity[]>([]);
+  const scaleAnchorEntitiesRef = useRef<CesiumEntity[]>([]);
+  const footprintEntitiesRef = useRef<CesiumEntity[]>([]);
+  const hypothesisEntitiesRef = useRef<CesiumEntity[]>([]);
+  const customGeoJsonEntitiesRef = useRef<CesiumEntity[]>([]);
   const rebuildGridRef = useRef<((enabled: boolean, exaggeration: number) => void) | null>(null);
   const cameraAnimationFrameRef = useRef<number | null>(null);
   const layerTransitionFrameRef = useRef<number | null>(null);
@@ -859,6 +904,14 @@ export const MarsGlobe = forwardRef<MarsGlobeHandle, MarsGlobeProps>(function Ma
   });
 
   const mapStyleRef = useRef<MapStyleMode>(mapStyle);
+  const baseImageryRef = useRef<BaseImageryId>(baseImagery);
+  const colorModeRef = useRef<OpticalColorMode>(colorMode);
+  const overlaysRef = useRef<WorkspaceOverlays>(overlays);
+  const verticalExaggerationRef = useRef<VerticalExaggeration>(verticalExaggeration);
+  const sunAzimuthDegRef = useRef<number | null>(sunAzimuthDeg);
+  const compareModeRef = useRef<CompareLayerMode>(compareMode);
+  const compareSplitRef = useRef<number>(compareSplit);
+  const initialCameraPoseRef = useRef<CameraPose | undefined>(initialCameraPose);
   const telemetryModeRef = useRef<TelemetryMode>(telemetryMode);
   const weatherEnabledRef = useRef<boolean>(weatherEnabled);
   const measureModeRef = useRef<boolean>(measureMode);
@@ -894,6 +947,13 @@ export const MarsGlobe = forwardRef<MarsGlobeHandle, MarsGlobeProps>(function Ma
   const loadingStartedAtRef = useRef<number>(performance.now());
 
   mapStyleRef.current = mapStyle;
+  baseImageryRef.current = baseImagery;
+  colorModeRef.current = colorMode;
+  overlaysRef.current = overlays;
+  verticalExaggerationRef.current = verticalExaggeration;
+  sunAzimuthDegRef.current = sunAzimuthDeg;
+  compareModeRef.current = compareMode;
+  compareSplitRef.current = compareSplit;
   telemetryModeRef.current = telemetryMode;
   weatherEnabledRef.current = weatherEnabled;
   measureModeRef.current = measureMode;
@@ -938,8 +998,97 @@ export const MarsGlobe = forwardRef<MarsGlobeHandle, MarsGlobeProps>(function Ma
     return {
       latitude: target.latitude,
       longitude: target.longitude,
-      elevationMeters: sampleElevationAt(target.longitude, target.latitude),
+      elevationMeters: sampleBestElevationMeters(target.latitude, target.longitude),
     };
+  };
+
+  const flyToPoseInternal = (pose: CameraPose) => {
+    const viewer = viewerRef.current;
+    const Cesium = window.Cesium;
+    const marsEllipsoid = marsEllipsoidRef.current;
+    if (!viewer || viewer.isDestroyed() || !Cesium || !marsEllipsoid) return;
+
+    cancelCameraOrientationAnimation();
+    viewer.trackedEntity = undefined;
+    viewer.camera.cancelFlight();
+
+    const clampedAlt = Math.max(MIN_CAMERA_HEIGHT_METERS, Math.min(MAX_CAMERA_HEIGHT_METERS, pose.altMeters));
+    const groundElev = sampleBestElevationMeters(pose.latDeg, pose.lonDeg) * viewer.scene.verticalExaggeration;
+    const targetCartesian = Cesium.Cartesian3.fromDegrees(
+      pose.lonDeg,
+      pose.latDeg,
+      groundElev,
+      marsEllipsoid
+    );
+    const tiltClamped = Math.max(0, Math.min(80, pose.tiltDeg));
+    const headingRad = Cesium.Math.toRadians(pose.headingDeg);
+    const pitchRad = Cesium.Math.toRadians(tiltClamped - 90);
+    const rangeMeters = Math.max(MIN_CAMERA_HEIGHT_METERS, clampedAlt);
+
+    const hpr = new Cesium.HeadingPitchRange(headingRad, pitchRad, rangeMeters);
+    const offsetMatrix = Cesium.Transforms.eastNorthUpToFixedFrame(targetCartesian, marsEllipsoid);
+    const lookQuat = Cesium.Quaternion.fromHeadingPitchRange(hpr);
+    const rotMat = Cesium.Matrix3.fromQuaternion(lookQuat);
+    const localPos = Cesium.Matrix3.getColumn(rotMat, 0, new Cesium.Cartesian3());
+    Cesium.Cartesian3.multiplyByScalar(localPos, -rangeMeters, localPos);
+    const destWC = Cesium.Matrix4.multiplyByPoint(offsetMatrix, localPos, new Cesium.Cartesian3());
+
+    // Fallback simpler flyTo using offset camera lat/lon if tilt is near nadir, else set target via lookAhead
+    const lookAheadMeters = clampedAlt * Math.tan(Cesium.Math.toRadians(tiltClamped));
+    const bearingRad = Cesium.Math.toRadians(pose.headingDeg);
+    const metersPerDegLat = (Math.PI * MARS_CONSTANTS.EQUATORIAL_RADIUS) / 180;
+    const cosLat = Math.max(0.2, Math.cos(Cesium.Math.toRadians(pose.latDeg)));
+    const camLat = Math.max(
+      -88.5,
+      Math.min(88.5, pose.latDeg - (lookAheadMeters * Math.cos(bearingRad)) / metersPerDegLat)
+    );
+    const camLon = pose.lonDeg - (lookAheadMeters * Math.sin(bearingRad)) / (metersPerDegLat * cosLat);
+    const camGround = sampleBestElevationMeters(camLat, camLon) * viewer.scene.verticalExaggeration;
+    void destWC;
+
+    viewer.camera.flyTo({
+      destination: Cesium.Cartesian3.fromDegrees(
+        camLon,
+        camLat,
+        camGround + clampedAlt * Math.cos(Cesium.Math.toRadians(tiltClamped * 0.4)),
+        marsEllipsoid
+      ),
+      orientation: {
+        heading: headingRad,
+        pitch: pitchRad,
+        roll: 0,
+      },
+      duration: 2.0,
+      endTransform: Cesium.Matrix4.IDENTITY,
+    });
+  };
+
+  const getCameraPoseInternal = (): CameraPose | null => {
+    const viewer = viewerRef.current;
+    const Cesium = window.Cesium;
+    const marsEllipsoid = marsEllipsoidRef.current;
+    if (!viewer || viewer.isDestroyed() || !Cesium || !marsEllipsoid) return null;
+
+    const canvas = viewer.scene.canvas;
+    const center = new Cesium.Cartesian2(canvas.clientWidth * 0.5, canvas.clientHeight * 0.5);
+    const ray = viewer.camera.getPickRay(center);
+    const hit = ray
+      ? viewer.scene.globe.pick(ray, viewer.scene) ?? viewer.camera.pickEllipsoid(center, marsEllipsoid)
+      : viewer.camera.pickEllipsoid(center, marsEllipsoid);
+    const targetCarto = hit
+      ? marsEllipsoid.cartesianToCartographic(hit)
+      : marsEllipsoid.cartesianToCartographic(viewer.camera.positionWC);
+    const camCarto = marsEllipsoid.cartesianToCartographic(viewer.camera.positionWC);
+    if (!targetCarto || !camCarto) return null;
+
+    const latDeg = Cesium.Math.toDegrees(targetCarto.latitude);
+    const lonDeg = Cesium.Math.toDegrees(targetCarto.longitude);
+    const groundElev = sampleBestElevationMeters(latDeg, lonDeg) * viewer.scene.verticalExaggeration;
+    const altMeters = Math.max(MIN_CAMERA_HEIGHT_METERS, camCarto.height - groundElev);
+    const headingDeg = ((Cesium.Math.toDegrees(viewer.camera.heading) % 360) + 360) % 360;
+    const tiltDeg = Math.max(0, Math.min(80, 90 + Cesium.Math.toDegrees(viewer.camera.pitch)));
+
+    return { latDeg, lonDeg, altMeters, headingDeg, tiltDeg };
   };
 
   const cancelCameraOrientationAnimation = () => {
@@ -1435,6 +1584,8 @@ export const MarsGlobe = forwardRef<MarsGlobeHandle, MarsGlobeProps>(function Ma
   useImperativeHandle(ref, () => ({
     zoomToLocation: zoomToLocationInternal,
     zoomToTarget: zoomToTargetInternal,
+    flyToPose: flyToPoseInternal,
+    getCameraPose: getCameraPoseInternal,
     startZoomIn: () => startContinuousZoomInternal(1),
     startZoomOut: () => startContinuousZoomInternal(-1),
     stopZoom: stopContinuousZoomInternal,
@@ -1568,77 +1719,21 @@ export const MarsGlobe = forwardRef<MarsGlobeHandle, MarsGlobeProps>(function Ma
     };
     trackImageryProviderRequestsRef.current = trackImageryProviderRequests;
 
-    const marsTerrainProvider = {
-      tilingScheme: marsTilingScheme,
-      ready: true,
-      readyPromise: Promise.resolve(true),
-      errorEvent: molaErrorEvent,
-      credit: molaCredit,
-      hasWaterMask: false,
-      hasVertexNormals: false,
-      availability: undefined,
-      skirtHeight: MOLA_SKIRT_HEIGHT_METERS,
-      getTileDataAvailable(_x: number, _y: number, level: number) {
-        return level <= MOLA_MAX_LEVEL;
-      },
-      loadTileDataAvailability() {
-        return undefined;
-      },
-      getLevelMaximumGeometricError(level: number) {
-        return Cesium.TerrainProvider.getEstimatedLevelZeroGeometricErrorForAHeightmap(
-          marsEllipsoid,
-          MOLA_TILE_SIZE,
-          marsTilingScheme.getNumberOfXTilesAtLevel(level)
-        );
-      },
-      requestTileGeometry(x: number, y: number, level: number) {
-        if (level > MOLA_MAX_LEVEL || molaRasterFailed) return undefined;
+    const marsTerrainProvider = createMarsHybridTerrainProvider({
+      Cesium,
+      marsTilingScheme,
+      molaRasterPromise,
+      isMolaFailed: () => molaRasterFailed,
+      onTileStart: () => {
         pendingTerrainTiles += 1;
         beginBufferRequest();
-        return (async () => {
-          try {
-            await molaRasterPromise;
-            if (molaRasterFailed) return undefined;
-            const rectangle = marsTilingScheme.tileXYToRectangle(x, y, level);
-            const heights = new Float32Array(MOLA_TILE_SIZE * MOLA_TILE_SIZE);
-            for (let row = 0; row < MOLA_TILE_SIZE; row += 1) {
-              const latitude = Cesium.Math.toDegrees(
-                rectangle.north -
-                  (row / (MOLA_TILE_SIZE - 1)) * (rectangle.north - rectangle.south)
-              );
-              const rowOffset = row * MOLA_TILE_SIZE;
-              for (let col = 0; col < MOLA_TILE_SIZE; col += 1) {
-                const longitude = Cesium.Math.toDegrees(
-                  rectangle.west +
-                    (col / (MOLA_TILE_SIZE - 1)) * (rectangle.east - rectangle.west)
-                );
-                heights[rowOffset + col] = sampleElevationAt(longitude, latitude);
-              }
-            }
-
-            const terrainData = new Cesium.HeightmapTerrainData({
-              buffer: heights,
-              width: MOLA_TILE_SIZE,
-              height: MOLA_TILE_SIZE,
-              childTileMask: level < MOLA_MAX_LEVEL ? 15 : 0,
-              structure: {
-                elementMultiplier: 1,
-                lowestEncodedHeight: -10_000,
-                highestEncodedHeight: 25_000,
-              },
-            });
-            const createMesh = terrainData.createMesh.bind(terrainData);
-            terrainData.createMesh = (options: Record<string, unknown>) =>
-              createMesh({ ...options, skirtHeight: MOLA_SKIRT_HEIGHT_METERS });
-            return terrainData;
-          } finally {
-            pendingTerrainTiles = Math.max(0, pendingTerrainTiles - 1);
-            settledTerrainTiles += 1;
-            finishBufferRequest();
-          }
-        })();
       },
-    };
+      onTileEnd: () => {
+        pendingTerrainTiles = Math.max(0, pendingTerrainTiles - 1);
+        settledTerrainTiles += 1;
+        finishBufferRequest();
+      },
+    });
 
     const contextOptionCandidates: Array<{
       requestWebgl1: boolean;
@@ -1843,7 +1938,7 @@ export const MarsGlobe = forwardRef<MarsGlobeHandle, MarsGlobeProps>(function Ma
     viewer.scene.globe.maximumScreenSpaceError = mobileOrTouch
       ? MOBILE_MAXIMUM_SCREEN_SPACE_ERROR
       : DESKTOP_MAXIMUM_SCREEN_SPACE_ERROR;
-    viewer.scene.verticalExaggeration = MARS_TERRAIN_VERTICAL_EXAGGERATION;
+    viewer.scene.verticalExaggeration = verticalExaggerationRef.current;
     // Keep the Optical terminator active at every zoom level, but never shade
     // the scientific Radiation, Temperature, or Elevation map styles.
     viewer.scene.globe.enableLighting = initialShadowEnabled;
@@ -2098,6 +2193,27 @@ export const MarsGlobe = forwardRef<MarsGlobeHandle, MarsGlobeProps>(function Ma
     ctxLayer.saturation = CTX_COLOR_FAR.saturation;
     ctxLayer.gamma = CTX_COLOR_FAR.gamma;
     ctxLayerRef.current = ctxLayer;
+
+    // 2b-raw. Unmodified Grayscale CTX1 layer (zero Viking color synthesis; used for True-Grayscale & Split Compare)
+    const ctxRawProvider = new Cesium.UrlTemplateImageryProvider({
+      url: 'https://astro.arcgis.com/arcgis/rest/services/OnMars/CTX1/MapServer/tile/{z}/{y}/{x}',
+      tilingScheme: marsTilingScheme,
+      tileWidth: 512,
+      tileHeight: 512,
+      minimumLevel: 4,
+      maximumLevel: 12,
+    });
+    trackImageryProviderRequests(ctxRawProvider);
+    const unbindCtxRawErr = ctxRawProvider.errorEvent.addEventListener((e: { retry?: boolean }) => {
+      if (e) e.retry = false;
+    });
+    const ctxRawLayer = viewer.imageryLayers.addImageryProvider(ctxRawProvider);
+    configureLayerFiltering(ctxRawLayer);
+    ctxRawLayer.show = false;
+    ctxRawLayer.alpha = 0.0;
+    ctxRawLayer.saturation = 0.0;
+    ctxRawLayer.contrast = 1.15;
+    ctxRawLayerRef.current = ctxRawLayer;
 
     // 2a-hirise. Close-range selective MRO HiRISE (~0.25m/px) overlays over curated landing sites.
     // Color-substituted dynamically per pixel from Viking's original mosaic so surface colors never wash out.
@@ -2821,6 +2937,20 @@ export const MarsGlobe = forwardRef<MarsGlobeHandle, MarsGlobeProps>(function Ma
     elevationLayer.contrast = 1.5;
     elevationLayer.gamma = 0.9;
     elevationLayerRef.current = elevationLayer;
+
+    // 7. Multi-Resolution Hydration / Water-Equivalent Hydrogen Pyramid (NASA 2001 Mars Odyssey GRS + NS)
+    const waterProvider = createMarsProceduralImageryProvider({
+      Cesium,
+      tilingScheme: marsTilingScheme,
+      mode: 'water',
+      maximumLevel: 10,
+    });
+    trackImageryProviderRequests(waterProvider);
+    const waterLayer = viewer.imageryLayers.addImageryProvider(waterProvider);
+    configureLayerFiltering(waterLayer);
+    waterLayer.show = false;
+    waterLayer.alpha = 0.0;
+    waterLayerRef.current = waterLayer;
 
     // Plot Interactive Glowing Pins, Close-Up Spacecraft & Rover Sprites, and Geodesic Measure Entities
     const pinMap = new Map<string, CesiumEntity>();
@@ -3921,14 +4051,40 @@ export const MarsGlobe = forwardRef<MarsGlobeHandle, MarsGlobeProps>(function Ma
       },
     });
 
-    viewer.camera.setView({
-      destination: Cesium.Cartesian3.fromDegrees(65.0, 12.0, DEFAULT_CAMERA_HEIGHT_METERS, marsEllipsoid),
-      orientation: {
-        heading: 0,
-        pitch: Cesium.Math.toRadians(-90),
-        roll: 0,
-      },
-    });
+    const initPose = initialCameraPoseRef.current;
+    if (initPose) {
+      const clampedAlt = Math.max(MIN_CAMERA_HEIGHT_METERS, Math.min(MAX_CAMERA_HEIGHT_METERS, initPose.altMeters));
+      const tiltClamped = Math.max(0, Math.min(80, initPose.tiltDeg));
+      const lookAheadMeters = clampedAlt * Math.tan(Cesium.Math.toRadians(tiltClamped));
+      const bearingRad = Cesium.Math.toRadians(initPose.headingDeg);
+      const metersPerDegLat = (Math.PI * MARS_CONSTANTS.EQUATORIAL_RADIUS) / 180;
+      const cosLat = Math.max(0.2, Math.cos(Cesium.Math.toRadians(initPose.latDeg)));
+      const camLat = Math.max(-88.5, Math.min(88.5, initPose.latDeg - (lookAheadMeters * Math.cos(bearingRad)) / metersPerDegLat));
+      const camLon = initPose.lonDeg - (lookAheadMeters * Math.sin(bearingRad)) / (metersPerDegLat * cosLat);
+      const camGround = sampleBestElevationMeters(camLat, camLon) * viewer.scene.verticalExaggeration;
+      viewer.camera.setView({
+        destination: Cesium.Cartesian3.fromDegrees(
+          camLon,
+          camLat,
+          camGround + clampedAlt * Math.cos(Cesium.Math.toRadians(tiltClamped * 0.4)),
+          marsEllipsoid
+        ),
+        orientation: {
+          heading: Cesium.Math.toRadians(initPose.headingDeg),
+          pitch: Cesium.Math.toRadians(tiltClamped - 90),
+          roll: 0,
+        },
+      });
+    } else {
+      viewer.camera.setView({
+        destination: Cesium.Cartesian3.fromDegrees(65.0, 12.0, DEFAULT_CAMERA_HEIGHT_METERS, marsEllipsoid),
+        orientation: {
+          heading: 0,
+          pitch: Cesium.Math.toRadians(-90),
+          roll: 0,
+        },
+      });
+    }
 
     const handler = new Cesium.ScreenSpaceEventHandler(viewer.scene.canvas);
 
@@ -4798,12 +4954,32 @@ export const MarsGlobe = forwardRef<MarsGlobeHandle, MarsGlobeProps>(function Ma
     const updateCameraDaylight = () => {
       if (viewer.isDestroyed()) return;
 
-      if (!sunShadowEnabledRef.current || mapStyleRef.current !== 'optical') {
+      if (!sunShadowEnabledRef.current) {
         return;
       }
 
       const sceneLight = viewer.scene.light as { direction?: unknown } | undefined;
       if (!sceneLight?.direction) return;
+
+      if (sunAzimuthDegRef.current !== null) {
+        const subPt = marsEllipsoid.scaleToGeodeticSurface(viewer.camera.positionWC);
+        if (subPt) {
+          const enu = Cesium.Transforms.eastNorthUpToFixedFrame(subPt, marsEllipsoid);
+          const azRad = (sunAzimuthDegRef.current * Math.PI) / 180;
+          const elRad = (28 * Math.PI) / 180;
+          const localDir = new Cesium.Cartesian3(
+            -Math.sin(azRad) * Math.cos(elRad),
+            -Math.cos(azRad) * Math.cos(elRad),
+            -Math.sin(elRad)
+          );
+          const worldDir = Cesium.Matrix4.multiplyByPointAsVector(enu, localDir, new Cesium.Cartesian3());
+          if (Cesium.Cartesian3.magnitudeSquared(worldDir) > 1e-8) {
+            Cesium.Cartesian3.normalize(worldDir, worldDir);
+            Cesium.Cartesian3.clone(worldDir, sceneLight.direction);
+          }
+          return;
+        }
+      }
 
       const camPos = viewer.camera.positionWC;
       const camDir = viewer.camera.directionWC;
@@ -5777,26 +5953,53 @@ export const MarsGlobe = forwardRef<MarsGlobeHandle, MarsGlobeProps>(function Ma
       const hiriseOpacity = under400Km ? getHiriseFadeAlpha(camClearanceM) : 0.0;
       const surfaceRedT = getSurfaceRedTintProgress(camClearanceM);
       const redTintOpacity = 0.0;
-      if (mapStyleRef.current === 'optical' || mapStyleRef.current === 'radiation') {
+      const activeBase = baseImageryRef.current;
+      const isNaturalColor = colorModeRef.current === 'natural-enhanced';
+      const activeCompare = compareModeRef.current;
+      const activeOverlays = overlaysRef.current;
+      const hasDataOverlay =
+        activeOverlays.temperature.visible ||
+        activeOverlays.radiation.visible ||
+        activeOverlays.elevation.visible ||
+        activeOverlays.water.visible;
+      const isOpticalOrCtxBase = activeBase === 'viking-natural' || activeBase === 'ctx-grayscale';
+
+      if (activeBase === 'viking-natural' || activeOverlays.radiation.visible) {
         applyOpticalColorForAltitude(
           vikingLayerRef.current,
           surfaceRedT,
           closeHiriseT,
-          mapStyleRef.current === 'optical'
+          activeBase === 'viking-natural' && !activeOverlays.radiation.visible
         );
         applyCtxColorForAltitude(ctxLayerRef.current, camClearanceM, closeHiriseT);
       }
       if (layerTransitionFrameRef.current === null) {
+        const useColorizedCtx = activeBase === 'viking-natural' && isNaturalColor && !activeOverlays.radiation.visible;
+        const useRawCtx =
+          (activeBase === 'ctx-grayscale' || (activeBase === 'viking-natural' && !isNaturalColor)) &&
+          !activeOverlays.radiation.visible;
+
         if (ctxLayerRef.current) {
-          ctxLayerRef.current.alpha = ctxOpacity;
-          ctxLayerRef.current.show =
-            under400Km && mapStyleRef.current === 'optical' && ctxOpacity > 0.003;
+          ctxLayerRef.current.alpha = useColorizedCtx ? ctxOpacity : 0.0;
+          ctxLayerRef.current.show = under400Km && useColorizedCtx && ctxOpacity > 0.003;
+        }
+        if (ctxRawLayerRef.current) {
+          if (activeCompare === 'ctx-grayscale') {
+            ctxRawLayerRef.current.alpha = under400Km ? Math.max(0.9, ctxOpacity) : 0.9;
+            ctxRawLayerRef.current.show = true;
+          } else {
+            const rawAlpha = activeBase === 'ctx-grayscale' ? 0.96 : ctxOpacity;
+            ctxRawLayerRef.current.alpha = useRawCtx ? rawAlpha : 0.0;
+            ctxRawLayerRef.current.show =
+              useRawCtx && (activeBase === 'ctx-grayscale' || (under400Km && rawAlpha > 0.003));
+          }
         }
         const showHiriseOptical =
-          under400Km && mapStyleRef.current === 'optical' && hiriseOpacity > 0.003;
+          under400Km && isOpticalOrCtxBase && !activeOverlays.radiation.visible && hiriseOpacity > 0.003;
         for (const hLayer of hiriseLayersRef.current) {
-          hLayer.alpha =
-            under400Km && mapStyleRef.current === 'optical' ? hiriseOpacity : 0.0;
+          hLayer.saturation =
+            activeBase === 'viking-natural' && isNaturalColor ? OPTICAL_COLOR_FAR.saturation : 0.0;
+          hLayer.alpha = showHiriseOptical ? hiriseOpacity : 0.0;
           hLayer.show = showHiriseOptical;
         }
         if (redTintLayerRef.current) {
@@ -5806,7 +6009,11 @@ export const MarsGlobe = forwardRef<MarsGlobeHandle, MarsGlobeProps>(function Ma
       }
       const cloudShell = cloudShellPrimitiveRef.current;
       if (cloudShell) {
-        const cloudOpacity = getCloudFadeAlpha(camClearanceM) * cloudModeBlendRef.current;
+        const cloudsAllowed =
+          activeOverlays.clouds.visible && activeBase === 'viking-natural' && !hasDataOverlay;
+        const cloudOpacity = cloudsAllowed
+          ? getCloudFadeAlpha(camClearanceM) * cloudModeBlendRef.current
+          : 0;
         const showClouds = cloudOpacity > 0.003;
         cloudShell.show = showClouds;
         if (showClouds) {
@@ -5814,7 +6021,9 @@ export const MarsGlobe = forwardRef<MarsGlobeHandle, MarsGlobeProps>(function Ma
           if (uniforms) {
             uniforms.u_opacity = cloudOpacity;
             uniforms.u_shadowEnabled =
-              sunShadowEnabledRef.current && mapStyleRef.current === 'optical' ? 1.0 : 0.0;
+              sunShadowEnabledRef.current && activeBase === 'viking-natural' && !hasDataOverlay
+                ? 1.0
+                : 0.0;
           }
         }
       }
@@ -5844,7 +6053,12 @@ export const MarsGlobe = forwardRef<MarsGlobeHandle, MarsGlobeProps>(function Ma
         (atmosphereProgress * (atmosphereProgress * 6.0 - 15.0) + 10.0);
       const zenithFillT = Math.pow(atmT, 1.85);
 
-      const isOpticalMode = mapStyleRef.current === 'optical';
+      const isOpticalMode =
+        baseImageryRef.current === 'viking-natural' &&
+        !overlaysRef.current.temperature.visible &&
+        !overlaysRef.current.radiation.visible &&
+        !overlaysRef.current.elevation.visible &&
+        !overlaysRef.current.water.visible;
       // Keep starfield & sun visible until the sky dome reaches full 100% opacity at zenith (~38 km)
       const skyFullyCovered = camClearanceM <= ATMOSPHERE_FULL_VISIBLE_METERS;
       if (viewer.scene.skyBox) {
@@ -6282,6 +6496,7 @@ export const MarsGlobe = forwardRef<MarsGlobeHandle, MarsGlobeProps>(function Ma
       handler.destroy();
       unbindVikingErr();
       unbindCtxErr();
+      unbindCtxRawErr();
       for (const unbind of unbindHiriseErrs) unbind();
       hiriseLayersRef.current = [];
       unbindShadeErr();
@@ -6315,38 +6530,68 @@ export const MarsGlobe = forwardRef<MarsGlobeHandle, MarsGlobeProps>(function Ma
     };
   }, []);
 
-  // Switch between Optical, Temperature (over grayscale relief), Radiation (over darkened Viking), and Grayscale Elevation.
-  // Keep every imagery layer resident during the short cross-fade so Cesium never pops a texture in or out.
+  // Composable Layer Stack + Split-Screen Compare synchronization.
+  // Keeps all imagery layers resident during transitions so textures never pop in/out.
   useEffect(() => {
     if (!isReady) return;
+    const Cesium = window.Cesium;
+    const viewer = viewerRef.current;
+    const marsEllipsoid = marsEllipsoidRef.current;
     const opticalLayer = vikingLayerRef.current;
     const ctxLayer = ctxLayerRef.current;
+    const ctxRawLayer = ctxRawLayerRef.current;
     const hiriseLayers = hiriseLayersRef.current;
     const redTintLayer = redTintLayerRef.current;
     const reliefShadeLayer = reliefShadeLayerRef.current;
     const temperatureLayer = temperatureLayerRef.current;
     const radiationLayer = radiationLayerRef.current;
     const elevationLayer = elevationLayerRef.current;
+    const waterLayer = waterLayerRef.current;
+    if (!viewer || viewer.isDestroyed() || !Cesium) return;
 
-    const viewer = viewerRef.current;
-    const marsEllipsoid = marsEllipsoidRef.current;
+    const SPLIT_NONE = Cesium.ImagerySplitDirection?.NONE ?? 0;
+    const SPLIT_LEFT = Cesium.ImagerySplitDirection?.LEFT ?? -1;
+    const SPLIT_RIGHT = Cesium.ImagerySplitDirection?.RIGHT ?? 1;
+    viewer.scene.splitPosition = Math.max(0.1, Math.min(0.9, compareSplit));
+
     let camHeight = DEFAULT_CAMERA_HEIGHT_METERS;
-    if (viewer && !viewer.isDestroyed() && marsEllipsoid) {
+    if (marsEllipsoid) {
       const carto = marsEllipsoid.cartesianToCartographic(viewer.camera.position);
       if (carto) {
-        const groundElev = sampleElevationAt((carto.longitude * 180) / Math.PI, (carto.latitude * 180) / Math.PI);
+        const groundElev = sampleBestElevationMeters(
+          (carto.latitude * 180) / Math.PI,
+          (carto.longitude * 180) / Math.PI
+        );
         camHeight = Math.max(0, carto.height - groundElev);
       }
     }
 
     const closeHiriseT = getCloseHiriseMatchProgress(camHeight);
-    const layers: Array<{ layer: CesiumImageryLayer | null; targetAlpha: number }> = [];
+    const under400Km = camHeight < COLOR_SUBSTITUTION_MAX_ALTITUDE_METERS;
+    const isNaturalColor = colorMode === 'natural-enhanced';
+    const hasDataOverlay =
+      overlays.temperature.visible ||
+      overlays.radiation.visible ||
+      overlays.elevation.visible ||
+      overlays.water.visible;
+    const isOpticalOrCtxBase = baseImagery === 'viking-natural' || baseImagery === 'ctx-grayscale';
+
+    const layers: Array<{ layer: CesiumImageryLayer | null; targetAlpha: number; split: number }> = [];
+
     if (opticalLayer) {
-      const isOpticalBase = mapStyle === 'optical' || mapStyle === 'radiation';
-      // Non-optical modes get fixed grading; optical altitude blend runs in the render loop
-      if (mapStyle === 'optical') {
+      const showViking =
+        baseImagery === 'viking-natural' ||
+        baseImagery === 'ctx-grayscale' ||
+        overlays.radiation.visible;
+      if (baseImagery === 'viking-natural' && !overlays.radiation.visible) {
         const surfaceRedT = getSurfaceRedTintProgress(camHeight);
         applyOpticalColorForAltitude(opticalLayer, surfaceRedT, closeHiriseT, true);
+      } else if (baseImagery === 'ctx-grayscale' && !overlays.radiation.visible) {
+        opticalLayer.hue = 0.0;
+        opticalLayer.contrast = 1.1;
+        opticalLayer.brightness = 0.85;
+        opticalLayer.saturation = 0.0;
+        opticalLayer.gamma = 0.95;
       } else {
         opticalLayer.hue = 0.0;
         opticalLayer.contrast = 1.25;
@@ -6354,47 +6599,113 @@ export const MarsGlobe = forwardRef<MarsGlobeHandle, MarsGlobeProps>(function Ma
         opticalLayer.saturation = 0.15;
         opticalLayer.gamma = 0.9;
       }
-      layers.push({ layer: opticalLayer, targetAlpha: isOpticalBase ? 1.0 : 0.0 });
+      layers.push({ layer: opticalLayer, targetAlpha: showViking ? 1.0 : 0.0, split: SPLIT_NONE });
     }
-    if (ctxLayer || hiriseLayers.length > 0 || redTintLayer) {
-      const under400Km = camHeight < COLOR_SUBSTITUTION_MAX_ALTITUDE_METERS;
-      if (ctxLayer) {
-        applyCtxColorForAltitude(ctxLayer, camHeight, closeHiriseT);
-        const ctxOpacity = under400Km ? getCtxFadeAlpha(camHeight, closeHiriseT) : 0.0;
-        layers.push({ layer: ctxLayer, targetAlpha: mapStyle === 'optical' ? ctxOpacity : 0.0 });
-      }
-      const hiriseOpacity = under400Km ? getHiriseFadeAlpha(camHeight) : 0.0;
-      for (const hLayer of hiriseLayers) {
-        layers.push({
-          layer: hLayer,
-          targetAlpha: mapStyle === 'optical' ? hiriseOpacity : 0.0,
-        });
-      }
-      if (redTintLayer) {
-        redTintLayer.alpha = 0.0;
-        redTintLayer.show = false;
-        layers.push({ layer: redTintLayer, targetAlpha: 0.0 });
-      }
+
+    if (ctxLayer) {
+      applyCtxColorForAltitude(ctxLayer, camHeight, closeHiriseT);
+      const useColorizedCtx =
+        baseImagery === 'viking-natural' && isNaturalColor && !overlays.radiation.visible;
+      const ctxOpacity = under400Km ? getCtxFadeAlpha(camHeight, closeHiriseT) : 0.0;
+      layers.push({
+        layer: ctxLayer,
+        targetAlpha: useColorizedCtx ? ctxOpacity : 0.0,
+        split: compareMode === 'ctx-grayscale' ? SPLIT_LEFT : SPLIT_NONE,
+      });
+    }
+
+    if (ctxRawLayer) {
+      const useRawCtx =
+        (baseImagery === 'ctx-grayscale' || (baseImagery === 'viking-natural' && !isNaturalColor)) &&
+        !overlays.radiation.visible;
+      const rawCtxAlpha =
+        compareMode === 'ctx-grayscale'
+          ? 0.96
+          : useRawCtx
+            ? baseImagery === 'ctx-grayscale'
+              ? 0.96
+              : under400Km
+                ? getCtxFadeAlpha(camHeight, closeHiriseT)
+                : 0.0
+            : 0.0;
+      layers.push({
+        layer: ctxRawLayer,
+        targetAlpha: rawCtxAlpha,
+        split: compareMode === 'ctx-grayscale' ? SPLIT_RIGHT : SPLIT_NONE,
+      });
+    }
+
+    const hiriseOpacity = under400Km ? getHiriseFadeAlpha(camHeight) : 0.0;
+    for (const hLayer of hiriseLayers) {
+      hLayer.saturation =
+        baseImagery === 'viking-natural' && isNaturalColor ? OPTICAL_COLOR_FAR.saturation : 0.0;
+      layers.push({
+        layer: hLayer,
+        targetAlpha: isOpticalOrCtxBase && !overlays.radiation.visible ? hiriseOpacity : 0.0,
+        split: SPLIT_NONE,
+      });
+    }
+
+    if (redTintLayer) {
+      redTintLayer.alpha = 0.0;
+      redTintLayer.show = false;
+      layers.push({ layer: redTintLayer, targetAlpha: 0.0, split: SPLIT_NONE });
     }
 
     if (reliefShadeLayer) {
-      // Crisp 200m grayscale terrain relief serves as underlying shading for Temperature & Elevation
+      const showRelief =
+        compareMode === 'mola-relief' ||
+        baseImagery === 'mola-relief' ||
+        overlays.elevation.visible ||
+        overlays.temperature.visible ||
+        overlays.water.visible;
       layers.push({
         layer: reliefShadeLayer,
-        targetAlpha: mapStyle === 'temperature' || mapStyle === 'elevation' ? 1.0 : 0.0,
+        targetAlpha: showRelief ? 1.0 : 0.0,
+        split: compareMode === 'mola-relief' ? SPLIT_RIGHT : SPLIT_NONE,
       });
     }
 
     if (temperatureLayer) {
-      layers.push({ layer: temperatureLayer, targetAlpha: mapStyle === 'temperature' ? 0.85 : 0.0 });
+      const activeTemp = compareMode === 'temperature' || overlays.temperature.visible;
+      layers.push({
+        layer: temperatureLayer,
+        targetAlpha: activeTemp ? (compareMode === 'temperature' ? 0.88 : overlays.temperature.opacity) : 0.0,
+        split: compareMode === 'temperature' ? SPLIT_RIGHT : SPLIT_NONE,
+      });
     }
 
     if (radiationLayer) {
-      layers.push({ layer: radiationLayer, targetAlpha: mapStyle === 'radiation' ? 0.88 : 0.0 });
+      const activeRad = compareMode === 'radiation' || overlays.radiation.visible;
+      layers.push({
+        layer: radiationLayer,
+        targetAlpha: activeRad ? (compareMode === 'radiation' ? 0.88 : overlays.radiation.opacity) : 0.0,
+        split: compareMode === 'radiation' ? SPLIT_RIGHT : SPLIT_NONE,
+      });
     }
 
     if (elevationLayer) {
-      layers.push({ layer: elevationLayer, targetAlpha: mapStyle === 'elevation' ? 0.72 : 0.0 });
+      const activeElev = compareMode === 'elevation' || overlays.elevation.visible;
+      layers.push({
+        layer: elevationLayer,
+        targetAlpha: activeElev ? (compareMode === 'elevation' ? 0.82 : overlays.elevation.opacity) : 0.0,
+        split: compareMode === 'elevation' ? SPLIT_RIGHT : SPLIT_NONE,
+      });
+    }
+
+    if (waterLayer) {
+      const activeWater = compareMode === 'water' || overlays.water.visible;
+      layers.push({
+        layer: waterLayer,
+        targetAlpha: activeWater ? (compareMode === 'water' ? 0.85 : overlays.water.opacity) : 0.0,
+        split: compareMode === 'water' ? SPLIT_RIGHT : SPLIT_NONE,
+      });
+    }
+
+    for (const item of layers) {
+      if (item.layer) {
+        item.layer.splitDirection = item.split;
+      }
     }
 
     if (layerTransitionFrameRef.current !== null) {
@@ -6405,7 +6716,8 @@ export const MarsGlobe = forwardRef<MarsGlobeHandle, MarsGlobeProps>(function Ma
       ({ targetAlpha }, index) => Math.abs(targetAlpha - starts[index]) > 0.003
     );
     const cloudModeStart = cloudModeBlendRef.current;
-    const cloudModeTarget = mapStyle === 'optical' ? 1 : 0;
+    const cloudModeTarget =
+      overlays.clouds.visible && baseImagery === 'viking-natural' && !hasDataOverlay ? 1 : 0;
     if (!hasLayerTransition && Math.abs(cloudModeTarget - cloudModeStart) <= 0.003) {
       layers.forEach(({ layer, targetAlpha }) => {
         if (!layer) return;
@@ -6417,7 +6729,7 @@ export const MarsGlobe = forwardRef<MarsGlobeHandle, MarsGlobeProps>(function Ma
     }
 
     const startedAt = performance.now();
-    const durationMs = 420;
+    const durationMs = 360;
     const animate = (now: number) => {
       const progress = Math.min(1, (now - startedAt) / durationMs);
       const eased = progress * progress * (3 - 2 * progress);
@@ -6452,7 +6764,7 @@ export const MarsGlobe = forwardRef<MarsGlobeHandle, MarsGlobeProps>(function Ma
         layerTransitionFrameRef.current = null;
       }
     };
-  }, [mapStyle, isReady]);
+  }, [baseImagery, colorMode, overlays, compareMode, compareSplit, mapStyle, isReady]);
 
   useEffect(() => {
     if (telemetryMode === 'realtime') {
@@ -6481,16 +6793,287 @@ export const MarsGlobe = forwardRef<MarsGlobeHandle, MarsGlobeProps>(function Ma
     nextLayer.magnificationFilter = Cesium.TextureMagnificationFilter.LINEAR;
     nextLayer.minificationFilter = Cesium.TextureMinificationFilter.LINEAR;
     nextLayer.dayAlpha = 1.0;
-    nextLayer.nightAlpha =
-      sunShadowEnabledRef.current && mapStyleRef.current === 'optical' ? 0.0 : 1.0;
-    nextLayer.show = mapStyleRef.current === 'temperature';
-    nextLayer.alpha = 0.85;
+    const hasDataOverlay =
+      overlaysRef.current.temperature.visible ||
+      overlaysRef.current.radiation.visible ||
+      overlaysRef.current.elevation.visible ||
+      overlaysRef.current.water.visible;
+    nextLayer.nightAlpha = sunShadowEnabledRef.current && !hasDataOverlay ? 0.0 : 1.0;
+    nextLayer.show =
+      overlaysRef.current.temperature.visible || compareModeRef.current === 'temperature';
+    nextLayer.alpha =
+      compareModeRef.current === 'temperature' ? 0.88 : overlaysRef.current.temperature.opacity;
+    if (compareModeRef.current === 'temperature') {
+      nextLayer.splitDirection = Cesium.ImagerySplitDirection?.RIGHT ?? 1;
+    }
     nextLayer.contrast = 1.12;
     nextLayer.brightness = 1;
     (viewer.imageryLayers as any).remove(previousLayer, true);
     temperatureLayerRef.current = nextLayer;
     loadedTemperatureLsRef.current = temperatureLs;
   }, [temperatureLs, isReady]);
+
+  useEffect(() => {
+    if (!isReady) return;
+    const viewer = viewerRef.current;
+    const marsEllipsoid = marsEllipsoidRef.current;
+    const Cesium = window.Cesium;
+    if (!viewer || viewer.isDestroyed() || !marsEllipsoid || !Cesium) return;
+
+    viewer.scene.verticalExaggeration = verticalExaggeration;
+    rebuildGridRef.current?.(gridEnabledRef.current, verticalExaggeration);
+
+    for (const target of MARS_TARGETS) {
+      if (target.category !== 'landmark') continue;
+      const pin = pinEntitiesRef.current.get(target.id);
+      if (pin) {
+        const elev = sampleBestElevationMeters(target.latitude, target.longitude);
+        (pin as unknown as { position: unknown }).position = Cesium.Cartesian3.fromDegrees(
+          target.longitude,
+          target.latitude,
+          elev * verticalExaggeration + 180,
+          marsEllipsoid
+        );
+      }
+    }
+  }, [verticalExaggeration, isReady]);
+
+  // Instrument Coverage Footprints (HiRISE landing-site tiles + rover traverse polylines)
+  useEffect(() => {
+    if (!isReady) return;
+    const viewer = viewerRef.current;
+    const marsEllipsoid = marsEllipsoidRef.current;
+    const Cesium = window.Cesium;
+    if (!viewer || viewer.isDestroyed() || !marsEllipsoid || !Cesium) return;
+
+    for (const e of footprintEntitiesRef.current) viewer.entities.remove(e);
+    footprintEntitiesRef.current = [];
+    if (!overlays.footprints) return;
+
+    const footprintStroke = Cesium.Color.fromCssColorString('#22D3EE').withAlpha(0.88);
+    const footprintFill = Cesium.Color.fromCssColorString('#06B6D4').withAlpha(0.08);
+    for (const site of HIRISE_SELECTIVE_SITES) {
+      const [w, s, e, n] = site.bbox;
+      const ring = Cesium.Cartesian3.fromDegreesArray(
+        [w, s, e, s, e, n, w, n, w, s],
+        marsEllipsoid
+      );
+      footprintEntitiesRef.current.push(
+        viewer.entities.add({
+          id: `__hirise-footprint-${site.id}`,
+          name: `MRO HiRISE 25 cm/px Coverage · ${site.id}`,
+          polygon: {
+            hierarchy: new Cesium.PolygonHierarchy(ring),
+            heightReference: Cesium.HeightReference.CLAMP_TO_GROUND,
+            material: footprintFill,
+            outline: false,
+          },
+          polyline: {
+            positions: ring,
+            clampToGround: true,
+            width: 1.75,
+            material: footprintStroke,
+          },
+        })
+      );
+    }
+  }, [overlays.footprints, isReady]);
+
+  // Modeled Hypothesis Overlays (clearly tagged as interpretations, not observations)
+  useEffect(() => {
+    if (!isReady) return;
+    const viewer = viewerRef.current;
+    const marsEllipsoid = marsEllipsoidRef.current;
+    const Cesium = window.Cesium;
+    if (!viewer || viewer.isDestroyed() || !marsEllipsoid || !Cesium) return;
+
+    for (const e of hypothesisEntitiesRef.current) viewer.entities.remove(e);
+    hypothesisEntitiesRef.current = [];
+    if (!overlays.hypotheses) return;
+
+    for (const zone of HYPOTHESIS_ZONES) {
+      const color = Cesium.Color.fromCssColorString(zone.colorHex);
+      const positions = Cesium.Cartesian3.fromDegreesArray(
+        zone.ringLonLat.flatMap(([lon, lat]) => [lon, lat]),
+        marsEllipsoid
+      );
+      hypothesisEntitiesRef.current.push(
+        viewer.entities.add({
+          id: `__hypothesis-${zone.id}`,
+          name: `${zone.name} [${zone.tag}]`,
+          polyline: {
+            positions,
+            clampToGround: true,
+            width: 2.5,
+            material: new Cesium.PolylineDashMaterialProperty({
+              color: color.withAlpha(0.9),
+              dashLength: 16,
+            }),
+          },
+        })
+      );
+    }
+  }, [overlays.hypotheses, isReady]);
+
+  // True-Scale Earth Geography Anchors (projected onto Mars's 3,396 km radius)
+  useEffect(() => {
+    if (!isReady) return;
+    const viewer = viewerRef.current;
+    const marsEllipsoid = marsEllipsoidRef.current;
+    const Cesium = window.Cesium;
+    if (!viewer || viewer.isDestroyed() || !marsEllipsoid || !Cesium) return;
+
+    for (const e of scaleAnchorEntitiesRef.current) viewer.entities.remove(e);
+    scaleAnchorEntitiesRef.current = [];
+    if (!overlays.scaleAnchor) return;
+
+    const anchor = SCALE_ANCHORS.find((a) => a.id === overlays.scaleAnchor);
+    if (!anchor) return;
+
+    let centerLat = 15.0;
+    let centerLon = -134.0;
+    const sel = MARS_TARGETS.find((t) => t.id === selectedTargetIdRef.current);
+    if (sel && sel.category !== 'satellite') {
+      centerLat = sel.latitude;
+      centerLon = sel.longitude;
+    } else {
+      const canvas = viewer.scene.canvas;
+      const center = new Cesium.Cartesian2(canvas.clientWidth * 0.5, canvas.clientHeight * 0.5);
+      const ray = viewer.camera.getPickRay(center);
+      const hit = ray
+        ? viewer.scene.globe.pick(ray, viewer.scene) ?? viewer.camera.pickEllipsoid(center, marsEllipsoid)
+        : viewer.camera.pickEllipsoid(center, marsEllipsoid);
+      const carto = hit ? marsEllipsoid.cartesianToCartographic(hit) : undefined;
+      if (carto) {
+        centerLat = Cesium.Math.toDegrees(carto.latitude);
+        centerLon = Cesium.Math.toDegrees(carto.longitude);
+      }
+    }
+
+    const projected = projectScaleAnchorToMars(anchor, centerLat, centerLon);
+    const positions = Cesium.Cartesian3.fromDegreesArray(
+      projected.flatMap(([lon, lat]) => [lon, lat]),
+      marsEllipsoid
+    );
+    const anchorColor = Cesium.Color.fromCssColorString('#F472B6');
+    scaleAnchorEntitiesRef.current.push(
+      viewer.entities.add({
+        id: `__scale-anchor-${anchor.id}`,
+        name: anchor.name,
+        position: Cesium.Cartesian3.fromDegrees(
+          centerLon,
+          centerLat,
+          sampleBestElevationMeters(centerLat, centerLon) * viewer.scene.verticalExaggeration + 1200,
+          marsEllipsoid
+        ),
+        polygon: {
+          hierarchy: new Cesium.PolygonHierarchy(positions),
+          heightReference: Cesium.HeightReference.CLAMP_TO_GROUND,
+          material: anchorColor.withAlpha(0.1),
+          outline: false,
+        },
+        polyline: {
+          positions,
+          clampToGround: true,
+          width: 2.25,
+          material: anchorColor.withAlpha(0.92),
+        },
+        label: {
+          text: `${anchor.name} · ${anchor.spanLabel}`,
+          font: '700 12px "Chakra Petch", sans-serif',
+          fillColor: Cesium.Color.fromCssColorString('#FBCFE8'),
+          outlineColor: Cesium.Color.fromCssColorString('#05070B'),
+          outlineWidth: 3,
+          style: Cesium.LabelStyle.FILL_AND_OUTLINE,
+          disableDepthTestDistance: Number.POSITIVE_INFINITY,
+        },
+      })
+    );
+  }, [overlays.scaleAnchor, selectedTargetId, isReady]);
+
+  // Custom BYO GeoJSON Layer Rendering
+  useEffect(() => {
+    if (!isReady) return;
+    const viewer = viewerRef.current;
+    const marsEllipsoid = marsEllipsoidRef.current;
+    const Cesium = window.Cesium;
+    if (!viewer || viewer.isDestroyed() || !marsEllipsoid || !Cesium) return;
+
+    for (const e of customGeoJsonEntitiesRef.current) viewer.entities.remove(e);
+    customGeoJsonEntitiesRef.current = [];
+    if (!customGeoJson) return;
+
+    const stroke = Cesium.Color.fromCssColorString('#A78BFA');
+    const fill = Cesium.Color.fromCssColorString('#8B5CF6').withAlpha(0.16);
+    customGeoJson.raw.features.forEach((feat, idx) => {
+      const geom = feat.geometry;
+      if (!geom) return;
+      const labelText =
+        typeof feat.properties?.name === 'string'
+          ? feat.properties.name
+          : `${customGeoJson.name} #${idx + 1}`;
+      if (geom.type === 'Point' && Array.isArray(geom.coordinates)) {
+        const [lon, lat] = geom.coordinates as [number, number];
+        const elev = sampleBestElevationMeters(lat, lon) * viewer.scene.verticalExaggeration + 220;
+        customGeoJsonEntitiesRef.current.push(
+          viewer.entities.add({
+            id: `__byo-geojson-${idx}`,
+            name: labelText,
+            position: Cesium.Cartesian3.fromDegrees(lon, lat, elev, marsEllipsoid),
+            point: {
+              pixelSize: 9,
+              color: stroke,
+              outlineColor: Cesium.Color.WHITE,
+              outlineWidth: 1.5,
+              disableDepthTestDistance: Number.POSITIVE_INFINITY,
+            },
+          })
+        );
+      } else if (geom.type === 'LineString' && Array.isArray(geom.coordinates)) {
+        const coords = geom.coordinates as Array<[number, number]>;
+        const positions = Cesium.Cartesian3.fromDegreesArray(
+          coords.flatMap(([lon, lat]) => [lon, lat]),
+          marsEllipsoid
+        );
+        customGeoJsonEntitiesRef.current.push(
+          viewer.entities.add({
+            id: `__byo-geojson-${idx}`,
+            name: labelText,
+            polyline: {
+              positions,
+              clampToGround: true,
+              width: 2.5,
+              material: stroke,
+            },
+          })
+        );
+      } else if (geom.type === 'Polygon' && Array.isArray(geom.coordinates)) {
+        const outer = (geom.coordinates as Array<Array<[number, number]>>)[0];
+        if (!outer || outer.length < 3) return;
+        const positions = Cesium.Cartesian3.fromDegreesArray(
+          outer.flatMap(([lon, lat]) => [lon, lat]),
+          marsEllipsoid
+        );
+        customGeoJsonEntitiesRef.current.push(
+          viewer.entities.add({
+            id: `__byo-geojson-${idx}`,
+            name: labelText,
+            polygon: {
+              hierarchy: new Cesium.PolygonHierarchy(positions),
+              heightReference: Cesium.HeightReference.CLAMP_TO_GROUND,
+              material: fill,
+            },
+            polyline: {
+              positions,
+              clampToGround: true,
+              width: 2,
+              material: stroke,
+            },
+          })
+        );
+      }
+    });
+  }, [customGeoJson, isReady]);
 
   useEffect(() => {
     if (!isReady) return;
@@ -6514,7 +7097,12 @@ export const MarsGlobe = forwardRef<MarsGlobeHandle, MarsGlobeProps>(function Ma
         throw new Error('Cesium globe or imagery layer collection is unavailable.');
       }
 
-      const effectiveShadow = sunShadowEnabled && mapStyle === 'optical';
+      const hasFullDataOverlay =
+        overlays.temperature.visible ||
+        overlays.radiation.visible ||
+        overlays.elevation.visible ||
+        overlays.water.visible;
+      const effectiveShadow = sunShadowEnabled && !hasFullDataOverlay;
       globe.enableLighting = effectiveShadow;
       globe.dynamicAtmosphereLighting = effectiveShadow;
       globe.dynamicAtmosphereLightingFromSun = false;
@@ -6534,7 +7122,7 @@ export const MarsGlobe = forwardRef<MarsGlobeHandle, MarsGlobeProps>(function Ma
       console.error('[MarsGlobe] Failed to synchronize Sun lighting:', error);
       setWebglError(`Mars lighting failed to initialize: ${message}`);
     }
-  }, [sunShadowEnabled, mapStyle, isReady]);
+  }, [sunShadowEnabled, sunAzimuthDeg, baseImagery, overlays, isReady]);
 
   useEffect(() => {
     if (!isReady) return;

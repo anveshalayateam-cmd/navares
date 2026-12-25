@@ -149,9 +149,9 @@ export function LandingPortal({ onLaunch }: LandingPortalProps) {
               PLANET IN 3D
             </h1>
             <p className="mt-5 max-w-2xl mx-auto text-sm sm:text-[15px] md:text-base leading-relaxed text-slate-200/85 font-normal drop-shadow-[0_2px_12px_rgba(0,0,0,0.9)]">
-              Experience Mars like never before with high-resolution MOLA/CTX topography,
-              real-time atmospheric rendering, and comprehensive planetary data layers.
-              Explore ancient river valleys and colossal volcanoes from your browser.
+              One 3D Mars viewport bridging spatial storytelling, student labs, and reproducible
+              planetary GIS — from guided fly-to tours and rover panoramas to MDEM200M/MOLA
+              elevation profiles, composable layers, and GeoJSON export.
             </p>
             <div className="mt-9 flex justify-center">
               <button

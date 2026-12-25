@@ -1,15 +1,34 @@
-import { ChevronDown, ChevronUp, CloudSun, Crosshair, Radio, Satellite, Trash2, X } from 'lucide-react';
-import { useEffect, useState } from 'react';
+import {
+  Camera,
+  Check,
+  ChevronDown,
+  ChevronUp,
+  CloudSun,
+  Columns2,
+  Copy,
+  Crosshair,
+  ExternalLink,
+  Radio,
+  Satellite,
+  Trash2,
+  X,
+} from 'lucide-react';
+import { useEffect, useMemo, useState } from 'react';
 import { CATEGORY_COLORS, CATEGORY_LABELS, MarsTarget, TelemetryMode } from '../data/marsData';
+import { GROUND_VIEW_SITES } from '../globe/marsGuidesAndAnchors';
+import { CompareLayerMode } from '../globe/marsLayerTypes';
+import { sampleElevationProfile } from '../globe/marsTerrainProvider';
 import { LiveOrbiterElements } from '../services/marsOrbiterSync';
 import { RoverTelemetryFix, formatUtcTimestamp } from '../services/marsRoverTelemetry';
 import { MarsWeatherStation } from '../services/marsWeather';
+import { buildMarsCitationText } from '../utils/geoExport';
 import { createTargetPhotoFallback, formatLatLon } from '../utils/marsMath';
 import {
   formatMarsSurfaceTempC,
   getMarsSurfaceTempSample,
 } from '../utils/marsOverlayMaps';
 import { formatLocationAreaKm2, getLocationAreaInfo } from '../data/marsFeatureOutlines';
+import { ElevationProfileChart } from './ElevationProfileChart';
 import { LiveSatellitePosition } from './MarsGlobe';
 
 interface TargetInfoCardProps {
@@ -23,6 +42,8 @@ interface TargetInfoCardProps {
   telemetryMode: TelemetryMode;
   onChangeTelemetryMode: (mode: TelemetryMode) => void;
   onZoomToSurface: (target: MarsTarget) => void;
+  onEnterGroundView?: (target: MarsTarget) => void;
+  onToggleCompareSplit?: (compareMode: CompareLayerMode) => void;
   onDeleteCustomPin?: (pinId: string) => void;
   onClose: () => void;
 }
@@ -38,10 +59,13 @@ export function TargetInfoCard({
   telemetryMode,
   onChangeTelemetryMode,
   onZoomToSurface,
+  onEnterGroundView,
+  onToggleCompareSplit,
   onDeleteCustomPin,
   onClose,
 }: TargetInfoCardProps) {
   const [collapsed, setCollapsed] = useState(false);
+  const [copiedCitation, setCopiedCitation] = useState(false);
   const [imgSrc, setImgSrc] = useState<string>(
     () => target.photoUrl || createTargetPhotoFallback(target)
   );
@@ -83,6 +107,30 @@ export function TargetInfoCard({
   const tesSample = getMarsSurfaceTempSample(displayLat, displayLon, temperatureLs);
   const tesSurfaceTemp = formatMarsSurfaceTempC(tesSample?.tempC ?? null);
   const locationArea = getLocationAreaInfo(target);
+  const hasGroundPanorama = GROUND_VIEW_SITES.some((s) => s.targetId === target.id);
+
+  const transectProfile = useMemo(() => {
+    if (target.category === 'satellite') return [];
+    const halfSpanDeg = locationArea
+      ? Math.max(0.25, Math.min(4.0, (locationArea.radiusKm / 59.27) * 0.9))
+      : 0.45;
+    const spanMeters = halfSpanDeg * 2 * 59_274 * Math.max(0.25, Math.cos((displayLat * Math.PI) / 180));
+    return sampleElevationProfile(
+      displayLat,
+      displayLon - halfSpanDeg,
+      displayLat,
+      displayLon + halfSpanDeg,
+      spanMeters,
+      40
+    );
+  }, [target.category, locationArea, displayLat, displayLon]);
+
+  const handleCopyCitation = () => {
+    const citation = buildMarsCitationText(target, displayLat, displayLon);
+    navigator.clipboard?.writeText(citation).catch(() => {});
+    setCopiedCitation(true);
+    window.setTimeout(() => setCopiedCitation(false), 1800);
+  };
 
   const radiationColorClass =
     target.radiationSeverity === 'critical'
@@ -345,13 +393,68 @@ export function TargetInfoCard({
 
         <div className="rounded-xl border border-amber-500/25 bg-amber-500/[0.08] p-3 text-xs leading-relaxed text-amber-100/95 backdrop-blur-md">
           <div className="font-semibold text-amber-300 mb-1">
-            Astronaut Survival Note
+            Surface Context &amp; Field Note (Model)
           </div>
           <p>{target.survivalNotes.astronautAdvisory}</p>
         </div>
+
+        {transectProfile.length >= 2 && (
+          <ElevationProfileChart
+            samples={transectProfile}
+            title="W–E Terrain Transect (1× Datum)"
+            exportName={`${target.id}-transect`}
+          />
+        )}
+
+        {/* Provenance Actions: Copy Citation, Raw Archive Links, Compare */}
+        <div className="flex flex-wrap items-center gap-1.5 pt-1">
+          <button
+            type="button"
+            onClick={handleCopyCitation}
+            className="inline-flex items-center gap-1 rounded-full border border-white/15 bg-white/[0.06] px-2.5 py-1 text-[10px] font-medium text-slate-200 hover:bg-white/15 cursor-pointer"
+          >
+            {copiedCitation ? (
+              <Check className="h-3 w-3 text-emerald-400" aria-hidden="true" />
+            ) : (
+              <Copy className="h-3 w-3 text-cyan-300" aria-hidden="true" />
+            )}
+            <span>{copiedCitation ? 'Citation Copied' : 'Copy Citation'}</span>
+          </button>
+
+          {onToggleCompareSplit && target.category !== 'satellite' && (
+            <button
+              type="button"
+              onClick={() => onToggleCompareSplit('ctx-grayscale')}
+              className="inline-flex items-center gap-1 rounded-full border border-cyan-400/35 bg-cyan-500/12 px-2.5 py-1 text-[10px] font-medium text-cyan-200 hover:bg-cyan-500/22 cursor-pointer"
+            >
+              <Columns2 className="h-3 w-3" aria-hidden="true" />
+              <span>Compare Split</span>
+            </button>
+          )}
+
+          <a
+            href={`https://planetarynames.wr.usgs.gov/SearchResults?target=MARS&feature=${encodeURIComponent(target.shortName)}`}
+            target="_blank"
+            rel="noreferrer"
+            className="inline-flex items-center gap-1 rounded-full border border-white/15 bg-white/[0.06] px-2.5 py-1 text-[10px] font-medium text-slate-300 hover:text-white"
+          >
+            <span>USGS Gazetteer</span>
+            <ExternalLink className="h-2.5 w-2.5" aria-hidden="true" />
+          </a>
+
+          <a
+            href={`https://trek.nasa.gov/mars/#v=0.1&x=${displayLon.toFixed(3)}&y=${displayLat.toFixed(3)}&z=5`}
+            target="_blank"
+            rel="noreferrer"
+            className="inline-flex items-center gap-1 rounded-full border border-white/15 bg-white/[0.06] px-2.5 py-1 text-[10px] font-medium text-slate-300 hover:text-white"
+          >
+            <span>NASA Trek</span>
+            <ExternalLink className="h-2.5 w-2.5" aria-hidden="true" />
+          </a>
+        </div>
       </div>
 
-          {/* Prominent Zoom to Surface / Inspect Spacecraft Action */}
+          {/* Prominent Zoom to Surface / Ground View / Inspect Spacecraft Action */}
           <div className="shrink-0 border-t border-white/12 p-2.5 sm:p-3.5 bg-white/[0.03] backdrop-blur-md flex items-center gap-2">
             <button
               type="button"
@@ -361,6 +464,17 @@ export function TargetInfoCard({
               <Crosshair className="h-3.5 w-3.5" aria-hidden="true" />
               <span>{target.category === 'satellite' ? 'Inspect Spacecraft' : 'Zoom to Surface'}</span>
             </button>
+            {hasGroundPanorama && onEnterGroundView && (
+              <button
+                type="button"
+                onClick={() => onEnterGroundView(target)}
+                title="Open 360° surface panorama in Ground View"
+                className="flex h-9 shrink-0 items-center justify-center gap-1.5 rounded-full border border-amber-400/45 bg-amber-500/15 px-3 text-xs font-semibold text-amber-200 hover:bg-amber-500/25 cursor-pointer whitespace-nowrap"
+              >
+                <Camera className="h-3.5 w-3.5" aria-hidden="true" />
+                <span>Ground</span>
+              </button>
+            )}
             {target.isCustomPin && onDeleteCustomPin && (
               <button
                 type="button"

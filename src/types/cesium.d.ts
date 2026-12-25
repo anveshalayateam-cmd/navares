@@ -30,6 +30,7 @@ export interface CesiumImageryLayer {
   minificationFilter?: unknown;
   dayAlpha?: number;
   nightAlpha?: number;
+  splitDirection?: number;
   imageryProvider: {
     errorEvent?: {
       addEventListener: (cb: (err: unknown) => void) => () => void;
@@ -152,6 +153,7 @@ export interface CesiumViewer {
       show: boolean;
     };
     verticalExaggeration: number;
+    splitPosition?: number;
     canvas: HTMLCanvasElement;
     pick: (windowPosition: unknown) => { id?: CesiumEntity } | undefined;
     pickPosition: (windowPosition: unknown) => unknown;

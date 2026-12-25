@@ -1,10 +1,12 @@
 import { ChevronDown, ChevronUp, Ruler, X } from 'lucide-react';
-import { useEffect, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
+import { sampleElevationProfile } from '../globe/marsTerrainProvider';
 import {
   formatDistance,
   formatSurfaceElevation,
   formatTraverseTimes,
 } from '../utils/marsMath';
+import { ElevationProfileChart } from './ElevationProfileChart';
 
 export interface MeasureResult {
   pointA: { latDeg: number; lonDeg: number; elevMeters: number };
@@ -51,6 +53,17 @@ export function MeasureToolOverlay({
   if (!measureMode) return null;
 
   const traverse = result ? formatTraverseTimes(result.surfaceDistanceMeters) : null;
+  const profileSamples = useMemo(() => {
+    if (!result) return [];
+    return sampleElevationProfile(
+      result.pointA.latDeg,
+      result.pointA.lonDeg,
+      result.pointB.latDeg,
+      result.pointB.lonDeg,
+      result.surfaceDistanceMeters,
+      48
+    );
+  }, [result]);
   const elevDecimals =
     result && result.surfaceDistanceMeters < 1000
       ? Math.abs(result.elevationDeltaMeters) < 10
@@ -162,6 +175,15 @@ export function MeasureToolOverlay({
                   {slopePercent.toFixed(1)}%
                 </dd>
               </div>
+              {profileSamples.length >= 2 && (
+                <div className="pt-1">
+                  <ElevationProfileChart
+                    samples={profileSamples}
+                    title="Cross-Section Profile (1× True)"
+                    exportName="mars-measurement-profile"
+                  />
+                </div>
+              )}
               <div className="border-t border-white/10 pt-2 space-y-1.5">
                 <div className="text-[11px] font-medium text-slate-300">
                   Est. Rover Traverse Time
